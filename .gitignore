@@ -1,0 +1,56 @@
+# Dépendances et builds
+node_modules/
+dist/
+target/
+src-tauri/gen/
+src-tauri/target/
+build/
+out/
+*.tsbuildinfo
+
+# Logs et caches
+*.log
+.vite/
+coverage/
+.cache/
+*.tmp
+*.temp
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Clés privées (ne JAMAIS committer une vraie clé privée de licence)
+**/*-private.b64
+**/*.private.b64
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+tools/license-generator/keys/*.private.b64
+tools/license-generator/keys/*-private.b64
+!tools/license-generator/keys/.gitkeep
+keys/
+
+# Bases de données locales de développement
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.sqlite
+*.sqlite3
+
+# Secrets locaux
+.env
+.env.*
+!.env.example
+
+# Installateurs et exécutables générés
+*.exe
+*.msi
+*.msix
+*.dmg
+*.AppImage

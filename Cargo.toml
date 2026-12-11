@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["src-tauri", "varotra-core", "tools/license-generator"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+argon2 = "0.5"
+rand = "0.8"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+sha2 = "0.10"
+base64 = "0.22"
+hex = "0.4"
+thiserror = "1"
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
+calamine = "0.39"
+parking_lot = "0.12"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
