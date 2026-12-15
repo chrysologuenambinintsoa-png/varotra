@@ -1,0 +1,24 @@
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: varotra-server/Dockerfile
+    restart: unless-stopped
+    environment:
+      VAROTRA_DATABASE_URL: ${VAROTRA_DATABASE_URL:?renseignez VAROTRA_DATABASE_URL Supabase dans .env}
+      VAROTRA_JWT_SECRET: ${VAROTRA_JWT_SECRET:?renseignez VAROTRA_JWT_SECRET dans .env}
+      VAROTRA_BIND_ADDR: 0.0.0.0:8080
+      VAROTRA_ALLOWED_ORIGINS: ${VAROTRA_ALLOWED_ORIGINS:-https://app.varotra.site,https://www.varotra.site}
+      VAROTRA_SWAGGER_ENABLED: ${VAROTRA_SWAGGER_ENABLED:-false}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-VAROTRA}
+      VAROTRA_SUPPORT_EMAIL: ${VAROTRA_SUPPORT_EMAIL:-contact@varotra.site}
+      B2_KEY_ID: ${B2_KEY_ID:-}
+      B2_APPLICATION_KEY: ${B2_APPLICATION_KEY:-}
+      B2_BUCKET_ID: ${B2_BUCKET_ID:-}
+      B2_BUCKET_NAME: ${B2_BUCKET_NAME:-}
+      VAROTRA_ADMIN_BOOTSTRAP_TOKEN: ${VAROTRA_ADMIN_BOOTSTRAP_TOKEN:-}
+      RUST_LOG: varotra_server=info,tower_http=info
+    ports:
+      - "${VAROTRA_HTTP_PORT:-8080}:8080"

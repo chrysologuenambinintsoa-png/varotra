@@ -1,0 +1,17 @@
+.git
+.github
+.vscode
+.copilot
+node_modules
+dist
+target
+src-tauri/target
+varotra-server/target
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/.env
+**/.env.*
+!deploy/.env.example
+!varotra-server/.env.example
+*.log

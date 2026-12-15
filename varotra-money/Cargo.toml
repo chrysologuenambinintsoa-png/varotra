@@ -1,0 +1,8 @@
+[package]
+name = "varotra-money"
+version = "1.0.0"
+edition = "2021"
+description = "VAROTRA — arithmétique monétaire exacte partagée (client Rust, serveur central ; vecteurs de tests communs Rust/TS/Dart)"
+
+[dependencies]
+# Aucune dépendance : fonctions pures sur i64 (aucun flottant, règle absolue).

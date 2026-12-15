@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<!--
+  Varotra — site vitrine statique
+  CSS : assets/css/style.css (palette : variables :root, thèmes dark/light)
+  JS  : assets/js/main.js (routage par hash, thèmes, i18n FR/MG/EN, révélations, accordéon, formulaire)
+  Installateurs : dossier downloads/ (voir LISEZ-MOI.txt)
+-->
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Varotra</title>
+<meta name="description" content="Caisse hors-ligne, stock, achats, clients, comptabilité et rapports pour les commerces malgaches. Varotra fonctionne localement sur Windows sans Internet.">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/img/favicon.png?v=2">
+<link rel="apple-touch-icon" sizes="512x512" href="assets/img/favicon.png?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css?v=9">
+<script>
+/* Applique le thème avant le premier rendu (évite le flash) */
+(function(){var t=null;try{t=localStorage.getItem("varotra-theme")}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
+document.documentElement.dataset.theme=t;
+document.documentElement.style.colorScheme=t;})();
+</script>
+</head>
+<body>
+<div class="site-splash" id="siteSplash" role="status" aria-label="Chargement de Varotra">
+  <div class="site-splash-logo">
+    <img id="siteSplashLogo" alt="VAROTRA">
+  </div>
+</div>
+<div id="progress" aria-hidden="true"></div>
+
+<!-- ===================== NAVIGATION FLOTTANTE ===================== -->
+<header class="topnav" id="topnav">
+  <a class="brand" href="#/" data-route="#/">
+    <img src="assets/img/Varotra_icone.svg" alt="" aria-hidden="true">
+    <span class="brand-wordmark"><img src="assets/img/Varotra_wordmark.svg?v=2" alt="Varotra"></span>
+  </a>
+  <nav aria-label="Navigation principale">
+    <ul class="nav-links">
+      <li><a href="#/" data-route="#/" data-i18n="nav.home">Accueil</a></li>
+      <li><a href="#/" data-route="#/" data-scroll="fonctionnalites" data-i18n="nav.feat">Fonctionnalités</a></li>
+      <li><a href="#/" data-route="#/" data-scroll="telecharger" data-i18n="nav.dl">Télécharger</a></li>
+      <li><a href="#/faq" data-route="#/faq">FAQ</a></li>
+      <li><a href="#/cgu" data-route="#/cgu" data-i18n="nav.cgu">CGU</a></li>
+    </ul>
+  </nav>
+  <div class="nav-tools">
+    <button class="tool-btn" id="themeBtn" data-i18n-aria="nav.theme" aria-label="Changer de thème">
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+    <div class="lang-wrap">
+      <button class="tool-btn lang-btn" id="langBtn" aria-haspopup="true" aria-expanded="false" data-i18n-aria="nav.lang" aria-label="Choisir la langue">
+        <svg class="globe-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <span id="langCode">FR</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
+      </button>
+      <div class="lang-menu" id="langMenu" role="menu">
+        <button data-lang="fr" role="menuitem"><span>Français</span><small>FR</small></button>
+        <button data-lang="mg" role="menuitem"><span>Malagasy</span><small>MG</small></button>
+        <button data-lang="en" role="menuitem"><span>English</span><small>EN</small></button>
+      </div>
+    </div>
+  </div>
+  <a href="#/contact" data-route="#/contact" class="nav-cta" data-i18n="nav.cta">Demander une démo</a>
+  <button class="burger" id="burger" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="mobileMenu" data-i18n-aria="nav.menu">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+</header>
+<nav class="mobile-menu" id="mobileMenu" aria-label="Menu mobile">
+  <a href="#/" data-route="#/" data-i18n="nav.home">Accueil</a>
+  <a href="#/" data-route="#/" data-scroll="fonctionnalites" data-i18n="nav.feat">Fonctionnalités</a>
+  <a href="#/" data-route="#/" data-scroll="telecharger" data-i18n="nav.dl">Télécharger</a>
+  <a href="#/faq" data-route="#/faq">FAQ</a>
+  <a href="#/cgu" data-route="#/cgu" data-i18n="nav.cgu">CGU</a>
+  <a href="#/contact" data-route="#/contact" style="color:var(--orange-300);font-weight:700" data-i18n="nav.cta">Demander une démo →</a>
+</nav>
+
+<main>
+<!-- ===================== PAGE ACCUEIL ===================== -->
+<div class="page active" id="page-/">
+  <section class="hero">
+    <div class="blob b1" aria-hidden="true"></div>
+    <div class="blob b2" aria-hidden="true"></div>
+    <div class="wrap hero-grid">
+      <div>
+        <h1 class="reveal d1"><span data-i18n="h.t1">Gérez votre commerce </span><span class="grad" data-i18n="h.t2">même hors ligne</span></h1>
+        <p class="lead reveal d2" data-i18n="h.lead">Caisse, stock, achats et comptabilité dans une seule application locale, conçue pour les commerces malgaches.</p>
+        <div class="hero-actions reveal d3">
+          <a href="#/contact" data-route="#/contact" class="btn btn-primary">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span data-i18n="nav.cta">Demander une démo</span>
+          </a>
+          <a href="#/" data-route="#/" data-scroll="fonctionnalites" class="btn btn-ghost"><span data-i18n="h.cta2">Découvrir les fonctionnalités</span></a>
+        </div>
+      </div>
+      <div class="app-shot reveal d2" aria-hidden="true">
+        <div class="app-bar"><i></i><i></i><i></i></div>
+        <div class="app-body">
+          <div class="app-row"><b data-i18n="s.session">Caisse · Session du jour</b><span class="tag ok" data-i18n="s.ok">ouverte</span></div>
+          <div class="app-kpi">
+            <div><b>F2</b><small data-i18n="s.k1l">Recherche produit</small></div>
+            <div><b>F4</b><small data-i18n="s.k2l">Sélection client</small></div>
+            <div><b>F8</b><small data-i18n="s.k3l">Encaisser</small></div>
+          </div>
+          <div class="app-row"><b data-i18n="s.inv">Stock · Lots &amp; péremption</b><span class="tag sync" data-i18n="s.sync">à jour</span></div>
+          <div class="app-row"><b data-i18n="s.cmd">Achat fournisseur · Réception</b><span class="tag warn" data-i18n="s.warn">partielle</span></div>
+          <div class="app-row"><b data-i18n="s.journal">Comptabilité · Écriture générée</b><span class="tag ok" data-i18n="s.ok2">équilibrée</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band alt" id="fonctionnalites">
+    <div class="wrap">
+      <span class="kicker reveal" data-i18n="f.kick">Fonctionnalités</span>
+      <h2 class="reveal d1" data-i18n="f.h2">Du comptoir au journal comptable</h2>
+      <p class="sec-intro reveal d2" data-i18n="f.intro">Varotra couvre les opérations quotidiennes du magasin et conserve une trace cohérente entre la vente, le stock, les achats, les finances et la comptabilité.</p>
+      <div class="grid3">
+        <article class="card reveal">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v7h14v-7"/></svg></span>
+          <h3 data-i18n="f1t">Caisse & ventes</h3>
+          <p data-i18n="f1p">Recherche, scan, remise, paiement mixte, monnaie rendue, ventes à crédit, paniers en attente et clôture de caisse avec écart comptabilisé.</p>
+        </article>
+        <article class="card reveal d1">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7.3L12 12l8.7-4.7"/><path d="M12 22V12"/></svg></span>
+          <h3 data-i18n="f2t">Produits & stock</h3>
+          <p data-i18n="f2p">SKU, codes-barres, variantes, lots, péremption FEFO, inventaire physique, ajustements, pertes, alertes et valorisation FIFO/CUMP.</p>
+        </article>
+        <article class="card reveal d2">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+          <h3 data-i18n="f3t">Équipe & permissions</h3>
+          <p data-i18n="f3p">Six rôles système, rôles personnalisés, activation des comptes et permissions par module. Les droits modifiés invalident les sessions concernées.</p>
+        </article>
+        <article class="card reveal">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span>
+          <h3 data-i18n="f4t">Achats & fournisseurs</h3>
+          <p data-i18n="f4p">Fiches fournisseurs, commandes, réceptions partielles ou complètes, lots, dettes, paiements et documents associés — sans envoi automatique de commande.</p>
+        </article>
+        <article class="card reveal d1">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg></span>
+          <h3 data-i18n="f5t">Clients & crédit</h3>
+          <p data-i18n="f5p">Fiches clients, limites de crédit, ventes à crédit, encaissements partiels et relevés de compte détaillant les débits et crédits.</p>
+        </article>
+        <article class="card reveal d2">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></span>
+          <h3 data-i18n="f6t">Comptabilité & rapports</h3>
+          <p data-i18n="f6p">Écritures automatiques, balance, grand livre, TVA, clôture d'exercice, marges et exports PDF/CSV fidèles aux données du logiciel.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band workflow-section">
+    <div class="wrap">
+      <div class="workflow-heading">
+        <div>
+          <span class="kicker reveal" data-i18n="sy.kick">Votre journée avec Varotra</span>
+          <h2 class="reveal d1" data-i18n="sy.h2">Une activité maîtrisée, du matin au bilan</h2>
+          <p class="sec-intro reveal d2" data-i18n="sy.intro">Varotra accompagne chaque moment clé du magasin pour vous faire gagner du temps et garder une vision claire de votre activité.</p>
+        </div>
+        <div class="workflow-promise reveal d2">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+          <span data-i18n="sy.promise">Simple à utiliser, même sans Internet</span>
+        </div>
+      </div>
+      <div class="workflow-timeline">
+        <article class="workflow-card reveal">
+          <div class="workflow-card-head">
+            <span class="workflow-step">01</span>
+            <span class="workflow-time" data-i18n="sy1time">Avant l'ouverture</span>
+          </div>
+          <span class="workflow-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v7h14v-7"/></svg></span>
+          <h3 data-i18n="sy1t">Préparez votre journée</h3>
+          <p data-i18n="sy1p">Ouvrez la caisse, vérifiez les produits disponibles et retrouvez immédiatement les informations utiles à votre équipe.</p>
+          <span class="workflow-result" data-i18n="sy1result">Un magasin prêt à vendre</span>
+        </article>
+        <article class="workflow-card featured reveal d1">
+          <div class="workflow-card-head">
+            <span class="workflow-step">02</span>
+            <span class="workflow-time" data-i18n="sy2time">Pendant les ventes</span>
+          </div>
+          <span class="workflow-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h2M15 13h2M15 16h2"/></svg></span>
+          <h3 data-i18n="sy2t">Encaissez sans ralentir le comptoir</h3>
+          <p data-i18n="sy2p">Recherchez vos produits, appliquez les remises, acceptez plusieurs moyens de paiement et imprimez le reçu en quelques gestes.</p>
+          <span class="workflow-result" data-i18n="sy2result">Chaque vente enregistrée avec précision</span>
+        </article>
+        <article class="workflow-card reveal d2">
+          <div class="workflow-card-head">
+            <span class="workflow-step">03</span>
+            <span class="workflow-time" data-i18n="sy3time">À la fermeture</span>
+          </div>
+          <span class="workflow-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16l4-5 3 3 5-7"/><path d="M17 7h2v2"/></svg></span>
+          <h3 data-i18n="sy3t">Clôturez avec une vue complète</h3>
+          <p data-i18n="sy3p">Contrôlez les ventes, les paiements, les stocks et les écarts, puis consultez votre bilan sans avoir à recompter les informations.</p>
+          <span class="workflow-result" data-i18n="sy3result">Une journée claire et traçable</span>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band alt">
+    <div class="wrap split">
+      <div>
+        <span class="kicker reveal" data-i18n="se.kick">Sécurité</span>
+        <h2 class="reveal d1" data-i18n="se.h2">Des contrôles pensés pour le magasin</h2>
+        <ul class="check reveal d2">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="se1">Mot de passe Argon2id, PIN, verrouillage automatique et code de récupération.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="se2">Permissions granulaires par module et rôles personnalisés selon les besoins de l'équipe.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="se3">Journal d'audit des actions sensibles, consultable par le propriétaire.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="se4">Appareils terminaux reliés par code temporaire et jeton révoquable.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="se5">Sauvegardes locales avec vérification SHA-256 et restauration sécurisée.</span></li>
+        </ul>
+      </div>
+      <div class="panel reveal d2" aria-hidden="true">
+        <div class="prow"><span class="dot" style="background:#46d68c"></span><span data-i18n="sep1">Argon2id · PIN · verrouillage</span></div>
+        <div class="prow"><span class="dot" style="background:#46d68c"></span><span data-i18n="sep2">RBAC · 6 rôles système</span></div>
+        <div class="prow"><span class="dot" style="background:#46d68c"></span><span data-i18n="sep3">Audit · actions sensibles tracées</span></div>
+        <div class="prow"><span class="dot" style="background:#d69e2e"></span><span data-i18n="sep4">Terminal · révocation immédiate</span></div>
+        <div class="prow"><span class="dot" style="background:#46d68c"></span><span data-i18n="sep5">Sauvegarde · SHA-256 vérifié</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="licence">
+    <div class="wrap">
+      <span class="kicker reveal" data-i18n="li.kick">Licence</span>
+      <h2 class="reveal d1" data-i18n="li.h2">Choisissez la licence adaptée à votre réseau</h2>
+      <p class="sec-intro reveal d2" data-i18n="li.intro">Chaque offre est valable un an et comprend l'accès aux modules de gestion, la synchronisation entre les postes autorisés et l'activation hors ligne.</p>
+      <div class="license-grid">
+        <article class="license-plan reveal">
+          <span class="plan-label" data-i18n="li.p1.label">Solo</span>
+          <h3 data-i18n="li.p1.title">Magasin unique</h3>
+          <div class="plan-price"><span>200 000 Ar</span><small data-i18n="li.period">par an</small></div>
+          <p data-i18n="li.p1.desc">Pour un établissement avec un seul appareil connecté.</p>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p1.f1">1 magasin</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p1.f2">1 appareil</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p1.f3">Caisse, stock, achats, clients, finance et comptabilité</span></li>
+          </ul>
+          <a href="#/contact" data-route="#/contact" class="btn btn-ghost" data-i18n="li.choose">Choisir cette licence</a>
+        </article>
+        <article class="license-plan featured reveal d1">
+          <span class="featured-label" data-i18n="li.recommended">Recommandée</span>
+          <span class="plan-label" data-i18n="li.p2.label">Commerce</span>
+          <h3 data-i18n="li.p2.title">Jusqu'à 3 magasins</h3>
+          <div class="plan-price"><span>300 000 Ar</span><small data-i18n="li.period">par an</small></div>
+          <p data-i18n="li.p2.desc">Pour plusieurs points de vente avec des postes spécialisés.</p>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p2.f1">Jusqu'à 3 magasins rattachés</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p2.f2">1 poste administrateur</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p2.f3">2 caisses, 1 stock et 1 comptable par magasin</span></li>
+          </ul>
+          <a href="#/contact" data-route="#/contact" class="btn btn-primary" data-i18n="li.choose">Choisir cette licence</a>
+        </article>
+        <article class="license-plan reveal d2">
+          <span class="plan-label" data-i18n="li.p3.label">Multi-magasins</span>
+          <h3 data-i18n="li.p3.title">Jusqu'à 6 magasins</h3>
+          <div class="plan-price"><span>500 000 Ar</span><small data-i18n="li.period">par an</small></div>
+          <p data-i18n="li.p3.desc">Pour un réseau étendu avec un poste dédié à chaque fonction.</p>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p3.f1">Jusqu'à 6 magasins rattachés</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p3.f2">1 poste administrateur</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="li.p3.f3">2 caisses, 1 stock et 1 comptable par magasin</span></li>
+          </ul>
+          <a href="#/contact" data-route="#/contact" class="btn btn-ghost" data-i18n="li.choose">Choisir cette licence</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band alt" id="telecharger">
+    <div class="wrap">
+      <span class="kicker reveal" data-i18n="dl.kick">Télécharger</span>
+      <h2 class="reveal d1" data-i18n="dl.h2">Installez Varotra sur Windows et Android</h2>
+      <p class="sec-intro reveal d2" data-i18n="dl.intro">La version Windows est disponible au téléchargement. L'APK Android signé sera publié ici dès qu'il sera disponible.</p>
+      <div class="grid2">
+        <article class="card reveal">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6l7.7-1.1v7.2H3zM12.2 4.3L21 3v8.7h-8.8zM3 13.3h7.7v7.2L3 19.4zM12.2 13.3H21V22l-8.8-1.3z"/></svg></span>
+          <h3 data-i18n="dl.wt">Varotra pour Windows</h3>
+          <p data-i18n="dl.wp">Application desktop complète pour Windows 10/11 : caisse, stock, achats, clients, finance, comptabilité, rapports et sauvegardes locales.</p>
+          <a class="btn btn-primary" style="margin-top:1.2rem" href="downloads/VAROTRA_1.0.0_x64_en-US.msi" download>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+            <span data-i18n="dl.wb">Télécharger pour Windows</span>
+          </a>
+        </article>
+        <article class="card reveal d1">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="9.5" width="14" height="9.5" rx="4.75"/><path d="M8.8 7L7.2 4.2M15.2 7l1.6-2.8M12 6.5v3"/><circle cx="9.3" cy="13.6" r=".6" fill="currentColor" stroke="none"/><circle cx="14.7" cy="13.6" r=".6" fill="currentColor" stroke="none"/></svg></span>
+          <h3 data-i18n="dl.at">Varotra pour Android</h3>
+          <p data-i18n="dl.ap">L'APK Android signé sera disponible ici dès sa publication.</p>
+          <button class="btn btn-ghost" style="margin-top:1.2rem" type="button" disabled data-i18n="dl.ab">APK Android bientôt disponible</button>
+        </article>
+      </div>
+      <p class="reveal d2" style="color:var(--muted);font-size:.9rem;margin-top:1.7rem"><span data-i18n="dl.note">Besoin d'une licence d'activation ?</span> <a href="#/contact" data-route="#/contact" style="color:var(--orange-300);font-weight:600" data-i18n="dl.notea">Demandez-la ici</a><span data-i18n="dl.note2"> — les tarifs annuels sont présentés ci-dessus.</span></p>
+    </div>
+  </section>
+
+  <section class="band alt" style="padding-bottom:5.5rem">
+    <div class="wrap">
+      <div class="cta-box reveal">
+        <h2 data-i18n="cta.h2">Pilotez votre commerce, même sans connexion Internet</h2>
+        <p data-i18n="cta.p">Gérez vos ventes, vos stocks, vos achats et votre comptabilité depuis une solution conçue pour les commerces malgaches.</p>
+        <div class="hero-actions" style="justify-content:center">
+          <a class="btn btn-primary" href="downloads/VAROTRA_1.0.0_x64_en-US.msi" download>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+            <span data-i18n="dl.wb">Télécharger pour Windows</span>
+          </a>
+          <button class="btn btn-ghost" type="button" disabled data-i18n="dl.ab">APK Android bientôt disponible</button>
+          <a class="btn btn-ghost" href="#/contact" data-route="#/contact">
+            <span data-i18n="cta.link">Demander une démonstration</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ===================== PAGE CONTACT ===================== -->
+<div class="page" id="page-contact">
+  <section class="band" style="padding-top:8.5rem">
+    <div class="wrap">
+      <span class="kicker reveal" data-i18n="ct.kick">Contact</span>
+      <h2 class="reveal d1" data-i18n="ct.h2">Parlons de vos magasins</h2>
+      <p class="sec-intro reveal d2" data-i18n="ct.intro">Une question, une démo, une activation ? Remplissez le formulaire : nous revenons vers vous sous un jour ouvré.</p>
+      <div class="grid2" style="align-items:start;gap:2rem">
+        <form class="form-card reveal d1" id="contactForm" novalidate>
+          <div class="f-grid">
+            <div class="field">
+              <label for="c-nom" data-i18n="ct.l1">Nom complet</label>
+              <input id="c-nom" name="nom" type="text" placeholder="Ex. Rakoto Jean" data-i18n-ph="ct.ph1" required>
+              <span class="err" data-i18n="ct.e1">Merci d'indiquer votre nom.</span>
+            </div>
+            <div class="field">
+              <label for="c-email" data-i18n="ct.l2">E-mail</label>
+              <input id="c-email" name="email" type="email" placeholder="ex. vous@magasin.mg" data-i18n-ph="ct.ph2" required>
+              <span class="err" data-i18n="ct.e2">Adresse e-mail invalide.</span>
+            </div>
+            <div class="field">
+              <label for="c-tel" data-i18n="ct.l3">Téléphone (facultatif)</label>
+              <input id="c-tel" name="tel" type="tel" placeholder="ex. +261 34 00 000 00" data-i18n-ph="ct.ph3">
+            </div>
+            <div class="field">
+              <label for="c-sujet" data-i18n="ct.l4">Sujet</label>
+              <select id="c-sujet" name="sujet">
+                <option data-i18n="ct.o1">Demande de démo</option>
+                <option data-i18n="ct.o2">Licence &amp; activation</option>
+                <option data-i18n="ct.o3">Assistance technique</option>
+                <option data-i18n="ct.o4">Accompagnement à l'installation</option>
+                <option data-i18n="ct.o5">Autre</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top:1.1rem">
+            <label for="c-msg" data-i18n="ct.l5">Votre message</label>
+            <textarea id="c-msg" name="message" rows="5" placeholder="Décrivez vos magasins, le nombre de caisses, votre situation réseau…" data-i18n-ph="ct.ph4" required></textarea>
+            <span class="err" data-i18n="ct.e3">Merci d'écrire quelques mots (20 caractères minimum).</span>
+          </div>
+          <button type="submit" class="btn btn-primary" style="margin-top:1.3rem"><span data-i18n="ct.submit">Préparer le courriel</span></button>
+          <div class="form-success" id="contactOk" role="status">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            <span data-i18n="ct.ok">Votre application de messagerie devrait s'ouvrir avec votre demande. Envoyez le courriel pour finaliser, ou écrivez-nous à contact@varotra.site.</span>
+          </div>
+        </form>
+        <div style="display:grid;gap:1.2rem">
+          <div class="info-card reveal d2">
+            <h3 data-i18n="ct.ch3">Coordonnées</h3>
+            <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 9h8M8 12h5"/></svg> contact@varotra.site</div>
+            <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.4 2.1L8.1 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg> +261 33 40 161 36</div>
+            <a class="row whatsapp-link" href="https://wa.me/261334016136" target="_blank" rel="noopener noreferrer">
+              <img class="whatsapp-icon" src="assets/img/whatsapp.svg" alt="" aria-hidden="true">
+              <span data-i18n="ct.whatsapp">Écrivez-nous sur WhatsApp</span>
+            </a>
+            <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg> Antananarivo, Madagascar</div>
+            <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> <span data-i18n="ct.r4">Lun–Ven, 9h–17h (heure locale)</span></div>
+          </div>
+          <div class="info-card reveal d3">
+            <h3 data-i18n="ct.fh3">Besoin d'une démonstration ?</h3>
+            <p style="color:var(--muted);font-size:.92rem;margin-bottom:.8rem" data-i18n="ct.fp">Présentez-nous votre activité, vos modes de paiement, votre gestion des stocks et votre organisation d'équipe.</p>
+            <a href="#/contact" data-route="#/contact" class="btn btn-ghost" style="padding:.7rem 1.2rem;font-size:.9rem"><span data-i18n="ct.fb">Préparer une demande</span></a>
+          </div>
+          <div class="info-card reveal d4">
+            <h3 data-i18n="ct.dh3">Prêt à installer ?</h3>
+            <p style="color:var(--muted);font-size:.92rem;margin-bottom:.8rem" data-i18n="ct.dp">L'installateur Windows se télécharge directement sur le site. L'assistant initial configure le magasin avant l'activation de la licence.</p>
+            <a href="#/" data-route="#/" data-scroll="telecharger" class="btn btn-ghost" style="padding:.7rem 1.2rem;font-size:.9rem"><span data-i18n="ct.db">Aller aux téléchargements</span></a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ===================== PAGE FAQ ===================== -->
+<div class="page" id="page-faq">
+  <section class="band" style="padding-top:8.5rem">
+    <div class="wrap">
+      <span class="kicker reveal" data-i18n="fq.kick">FAQ</span>
+      <h2 class="reveal d1" data-i18n="fq.h2">Questions fréquentes</h2>
+      <p class="sec-intro reveal d2" data-i18n="fq.intro">Les réponses courtes aux situations que nous voyons le plus. Une question manque ? Le formulaire de contact reste le moyen le plus direct de nous joindre.</p>
+      <div class="legal" style="max-width:56rem">
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq1q">Varotra fonctionne-t-il vraiment sans Internet ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq1a">Oui. Les ventes, mouvements de stock, achats et écritures sont enregistrés localement dans SQLite. Le logiciel reste utilisable pendant une coupure ; la synchronisation centrale n'est pas nécessaire au fonctionnement quotidien.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq2q">Comment les ventes et les mouvements de stock sont-ils suivis ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq2a">Chaque mouvement est enregistré avec son origine : vente, achat, ajustement, perte ou inventaire. Le stock affiche les niveaux, la valeur CUMP/FIFO, les alertes et l'historique complet.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq3q">Sur quels appareils tourne Varotra ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq3a">Varotra est actuellement une application desktop Windows pour Windows 10/11. L'installateur officiel est disponible dans la section « Télécharger ».</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq4q">Qui peut voir quoi dans l'application ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq4a">Six rôles système sont disponibles : propriétaire, administrateur, responsable, gestionnaire de stock, comptable et caissier. Des rôles personnalisés peuvent être créés avec des permissions par module.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq5q">Comment se passe l'installation et l'enrôlement d'une nouvelle caisse ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq5a">Après l'installation, l'assistant crée le magasin et le compte administrateur. Pour la synchronisation centrale, l'administrateur génère un code valable 15 minutes ou un QR code, puis le terminal est lié avec son rôle choisi.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq6q">Mes données sont-elles chiffrées ? Où sont-elles stockées ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq6a">La base SQLite, les fichiers et les sauvegardes restent sur l'ordinateur du magasin. Les sauvegardes peuvent être vérifiées avec SHA-256 et restaurées avec une copie de sécurité préalable. Les identifiants locaux ne sont pas répliqués par le flux de synchronisation.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq7q">Comment Varotra gère-t-il les fournisseurs ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq7a">Les fournisseurs sont gérés localement : fiches, conditions, dettes, paiements et documents. Les commandes et réceptions sont enregistrées dans Achats. Aucun portail fournisseur ni envoi automatique n'est proposé.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq8q">Puis-je consolider plusieurs magasins dans une comptabilité unique ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq8a">La comptabilité est locale à chaque installation. La synchronisation centrale permet de rattacher des appareils à un magasin, mais les comptes fournisseurs et clients ne sont pas des rôles salariés.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq9q">Combien ça coûte ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq9a">Les licences sont annuelles : 200 000 Ar pour un magasin et un appareil, 300 000 Ar jusqu'à 3 magasins, ou 500 000 Ar jusqu'à 6 magasins.</p></div>
+        </div>
+        <div class="faq-item reveal">
+          <button class="faq-q" aria-expanded="false"><span data-i18n="fq10q">Comment démarrer concrètement ?</span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+          <div class="faq-a"><p data-i18n="fq10a">1) Installez Varotra. 2) Créez le magasin et le compte administrateur. 3) Configurez produits, taxes, caisse et équipe. 4) Testez une vente, un achat, un inventaire puis votre sauvegarde. 5) Activez la licence.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ===================== PAGE CGU ===================== -->
+<div class="page" id="page-cgu">
+  <section class="band" style="padding-top:8.5rem">
+    <div class="wrap legal">
+      <span class="kicker reveal" data-i18n="cg.kick">Conditions générales d'utilisation</span>
+      <h2 class="reveal d1" data-i18n="cg.h2">CGU — Varotra</h2>
+      <p class="reveal d2" style="color:var(--muted)" data-i18n="cg.intro">Les présentes conditions régissent l'accès et l'utilisation du logiciel Varotra (application de gestion commerciale et services associés). En créant un compte, en enrôlant un appareil ou en utilisant l'application, vous acceptez ces conditions.</p>
+      <p class="cg-notice reveal d2" data-i18n="cg.notice">Note : le corps des présentes CGU est publié en français, version qui fait foi ; les titres sont traduits à titre indicatif.</p>
+      <nav class="toc reveal d2" aria-label="Sommaire des CGU">
+        <a href="#cgu-1" data-toc="cgu-1" data-i18n="cg.t1">1. Définitions</a>
+        <a href="#cgu-2" data-toc="cgu-2" data-i18n="cg.t2">2. Objet</a>
+        <a href="#cgu-3" data-toc="cgu-3" data-i18n="cg.t3">3. Comptes & rôles</a>
+        <a href="#cgu-4" data-toc="cgu-4" data-i18n="cg.t4">4. Licences</a>
+        <a href="#cgu-5" data-toc="cgu-5" data-i18n="cg.t5">5. Données</a>
+        <a href="#cgu-6" data-toc="cgu-6" data-i18n="cg.t6">6. Sécurité</a>
+        <a href="#cgu-7" data-toc="cgu-7" data-i18n="cg.t7">7. Support</a>
+        <a href="#cgu-8" data-toc="cgu-8" data-i18n="cg.t8">8. Responsabilité</a>
+        <a href="#cgu-9" data-toc="cgu-9" data-i18n="cg.t9">9. Résiliation</a>
+        <a href="#cgu-10" data-toc="cgu-10" data-i18n="cg.t10">10. Droit applicable</a>
+      </nav>
+
+      <h3 id="cgu-1" class="reveal" data-i18n="cg.h1">1. Définitions</h3>
+      <ul>
+        <li><strong>« Application »</strong> : le logiciel Varotra installé sur un poste Windows.</li>
+        <li><strong>« Serveur central »</strong> : l'infrastructure optionnelle de synchronisation, de comptes, de licences et d'appareils.</li>
+        <li><strong>« Magasin »</strong> : l'entité commerciale titulaire d'une licence ; ses <strong>« Appareils »</strong> sont les postes enrôlés pour y travailler.</li>
+        <li><strong>« Utilisateur »</strong> : toute personne disposant d'un compte salarié local ou d'un accès terminal autorisé.</li>
+      </ul>
+
+      <h3 id="cgu-2" class="reveal" data-i18n="cg.h2b">2. Objet et champ d'application</h3>
+      <p>Varotra fournit un outil de gestion commerciale local : caisses et ventes, produits, stock, achats fournisseurs, clients, finances, comptabilité et rapports. La synchronisation centrale est une fonctionnalité optionnelle distincte. Les présentes CGU s'appliquent aux fonctionnalités effectivement disponibles.</p>
+
+      <h3 id="cgu-3" class="reveal" data-i18n="cg.h3">3. Comptes, rôles et obligations de l'Utilisateur</h3>
+      <p>Chaque compte est nominatif et rattaché à un ou plusieurs magasins avec des permissions définies par le rôle attribué (RBAC). Le titulaire du compte est responsable de la confidentialité de ses identifiants et de l'activité réalisée sous son nom. Il s'engage notamment à :</p>
+      <ul>
+        <li>n'enrôler que des appareils légitimement détenus par le magasin ;</li>
+        <li>révoquer sans délai les appareils perdus, remplacés ou le personnel sortant ;</li>
+        <li>ne pas tenter d'accéder aux données d'autres magasins ni contourner les contrôles d'accès ;</li>
+        <li>ne pas utiliser l'Application à des fins illicites ou contraires à la réglementation commerciale applicable.</li>
+      </ul>
+
+      <h3 id="cgu-4" class="reveal" data-i18n="cg.h4">4. Licences et enrôlement des Appareils</h3>
+      <p>La licence est accordée pour une durée annuelle selon l'offre choisie. L'activation utilise un jeton Ed25519 signé et fonctionne hors ligne. Un terminal lié peut être révoqué puis ré-enrôlé. L'éditeur peut suspendre une licence frauduleuse ; l'application continue alors de fonctionner en mode local selon les règles annoncées, sans synchronisation centrale.</p>
+
+      <h3 id="cgu-5" class="reveal" data-i18n="cg.h5">5. Données du magasin</h3>
+      <p>Les données commerciales saisies demeurent la propriété du magasin. Elles sont conservées localement dans SQLite et dans les fichiers associés. Lorsque la synchronisation est activée, les événements autorisés sont transmis au serveur central. Les pièces jointes locales ne sont pas répliquées par ce flux. Les sauvegardes locales peuvent être vérifiées et restaurées avec une copie de sécurité préalable.</p>
+
+      <h3 id="cgu-6" class="reveal" data-i18n="cg.h6">6. Sécurité et disponibilité</h3>
+      <p>Les comptes locaux sont protégés par Argon2id, PIN, verrouillage automatique et code de récupération. Les actions sensibles sont tracées dans un journal d'audit. Lorsque la synchronisation est utilisée, les échanges sont authentifiés et les terminaux révoqués sont refusés. L'application reste conçue pour fonctionner localement en cas d'indisponibilité du réseau.</p>
+
+      <h3 id="cgu-7" class="reveal" data-i18n="cg.h7">7. Support et service client</h3>
+      <p>Le support est accessible par e-mail et téléphone aux conditions annoncées sur la page Contact (canaux et horaires). L'Utilisateur s'engage à fournir les éléments nécessaires au diagnostic (identifiants de magasin, heure de l'incident, captures). Les demandes de fonctionnalités sont bienvenues et suivies, sans garantie de calendrier.</p>
+
+      <h3 id="cgu-8" class="reveal" data-i18n="cg.h8">8. Responsabilité</h3>
+      <p>L'éditeur fournit l'Application « en l'état » de son développement, avec diligence professionnelle. Sa responsabilité ne saurait être engagée pour : une perte de données non couverte par les sauvegardes documentées, une utilisation non conforme aux présentes CGU, une indisponibilité liée au réseau ou au matériel du magasin, ou des dommages indirects (perte d'exploitation, de chance). La responsabilité totale de l'éditeur, tous dommages confondus, est limitée aux sommes effectivement versées pour le magasin concerné au cours des douze derniers mois.</p>
+
+      <h3 id="cgu-9" class="reveal" data-i18n="cg.h9">9. Résiliation</h3>
+      <p>Le propriétaire peut résilier la licence du magasin à l'échéance convenue. En cas de manquement aux présentes CGU (fraude, tentative d'intrusion, impayement persistant), l'éditeur peut suspendre puis résilier l'accès après notification restée sans effet. Les articles 5 (export des données) et 10 (droit applicable) survivent à la résiliation.</p>
+
+      <h3 id="cgu-10" class="reveal" data-i18n="cg.h10">10. Droit applicable et évolutions</h3>
+      <p>Les présentes CGU sont soumises au droit malgache ; tout litige relève des tribunaux compétents d'Antananarivo, sauf règles impératives contraires. L'éditeur peut faire évoluer ces conditions : les modifications substantielles sont notifiées aux utilisateurs avant leur entrée en vigueur, et la poursuite de l'utilisation vaut acceptation de la version en vigueur.</p>
+
+      <p class="up">Document de base fourni avec la vitrine : faites le relire par votre conseil juridique avant publication commerciale. Dernière mise à jour : décembre 2026.</p>
+    </div>
+  </section>
+</div>
+</main>
+
+<!-- ===================== PIED DE PAGE ===================== -->
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#/" data-route="#/"><img src="assets/img/Varotra_icone.svg" alt="" aria-hidden="true"><span class="brand-wordmark"><img src="assets/img/Varotra_wordmark.svg?v=2" alt="Varotra"></span></a>
+        <p data-i18n="ft.tag">La gestion commerciale offline-first pour les commerces malgaches : caisses, inventaire, fournisseurs et comptabilité — même sans Internet.</p>
+      </div>
+      <div class="foot-column">
+        <h4 data-i18n="ft.h1">Produit</h4>
+        <ul>
+          <li><a href="#/" data-route="#/" data-scroll="fonctionnalites" data-i18n="nav.feat">Fonctionnalités</a></li>
+          <li><a href="#/" data-route="#/" data-scroll="licence" data-i18n="ft.l2">Licences annuelles dès 200 000 Ar</a></li>
+          <li><a href="#/" data-route="#/" data-scroll="telecharger" data-i18n="nav.dl">Télécharger</a></li>
+          <li><a href="#/faq" data-route="#/faq">FAQ</a></li>
+        </ul>
+      </div>
+      <div class="foot-column">
+        <h4 data-i18n="ft.h2">Contact</h4>
+        <ul>
+          <li><a href="#/contact" data-route="#/contact" data-i18n="ft.l5">Formulaire</a></li>
+          <li><a href="mailto:contact@varotra.site">contact@varotra.site</a></li>
+          <li><a href="tel:+261334016136">+261 33 40 161 36</a></li>
+          <li><a class="whatsapp-link" href="https://wa.me/261334016136" target="_blank" rel="noopener noreferrer"><img class="whatsapp-icon" src="assets/img/whatsapp.svg" alt="" aria-hidden="true"><span data-i18n="ft.whatsapp">WhatsApp</span></a></li>
+        </ul>
+      </div>
+      <div class="foot-column">
+        <h4 data-i18n="ft.h3">Légal</h4>
+        <ul>
+          <li><a href="#/cgu" data-route="#/cgu" data-i18n="ft.l8">Conditions d'utilisation</a></li>
+          <li><a href="#/cgu" data-route="#/cgu" data-toc="cgu-5" data-i18n="ft.l9">Données & confidentialité</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="foot-note">
+      <span data-i18n="ft.note1">© {year} Varotra. Tous droits réservés.</span>
+    </div>
+  </div>
+</footer>
+<script src="assets/js/main.js?v=8"></script>
+</body>
+</html>

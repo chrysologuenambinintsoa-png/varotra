@@ -1,0 +1,20 @@
+[package]
+name = "varotra-license-generator"
+version = "1.0.0"
+edition = "2021"
+description = "Outil d'administration VAROTRA — génération de paires de clés Ed25519 et de licences signées (réservé à l'éditeur)"
+
+[dependencies]
+ed25519-dalek = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+chrono = { workspace = true }
+hex = { workspace = true }
+zeroize = { workspace = true }
+
+[[bin]]
+name = "varotra-license-generator"
+path = "src/main.rs"

@@ -1,0 +1,26 @@
+[package]
+name = "varotra-app"
+version = "1.0.0"
+edition = "2021"
+description = "VAROTRA — Logiciel professionnel de gestion de magasin et de caisse POS"
+build = "build.rs"
+
+[lib]
+name = "varotra_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+varotra-core = { path = "../varotra-core" }
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+parking_lot = { workspace = true }
+uuid = { workspace = true }
+base64 = { workspace = true }
+rand = { workspace = true }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

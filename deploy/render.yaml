@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: varotra-api
+    runtime: docker
+    dockerfilePath: ./varotra-server/Dockerfile
+    dockerContext: .
+    plan: starter
+    region: frankfurt
+    numInstances: 1
+    healthCheckPath: /health/ready
+    autoDeploy: true
+    envVars:
+      - key: VAROTRA_DATABASE_URL
+        sync: false
+      - key: VAROTRA_JWT_SECRET
+        generateValue: true
+      - key: VAROTRA_ALLOWED_ORIGINS
+        value: https://app.varotra.site,https://www.varotra.site
+      - key: VAROTRA_SWAGGER_ENABLED
+        value: "false"
+      - key: VAROTRA_ACCESS_TTL_SECS
+        value: "900"
+      - key: VAROTRA_REFRESH_TTL_SECS
+        value: "2592000"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: BREVO_SENDER_NAME
+        value: VAROTRA
+      - key: VAROTRA_SUPPORT_EMAIL
+        value: contact@varotra.site
+      - key: B2_KEY_ID
+        sync: false
+      - key: B2_APPLICATION_KEY
+        sync: false
+      - key: B2_BUCKET_ID
+        sync: false
+      - key: B2_BUCKET_NAME
+        sync: false
+      - key: VAROTRA_ADMIN_BOOTSTRAP_TOKEN
+        sync: false
+      - key: RUST_LOG
+        value: varotra_server=info,tower_http=info

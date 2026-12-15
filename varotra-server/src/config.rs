@@ -1,0 +1,183 @@
+//! Configuration du serveur — lue depuis l'environnement, aucun secret dans le code.
+//! Voir `.env.example` à la racine du crate.
+
+use std::env;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// URL PostgreSQL (ex. `postgres://varotra:motdepasse@localhost:5432/varotra`).
+    pub database_url: String,
+    /// Adresse d'écoute HTTP (ex. `0.0.0.0:8080`).
+    pub bind_addr: String,
+    /// Secret HMAC des JWT — obligatoire, 32 caractères minimum.
+    pub jwt_secret: String,
+    /// Durée des jetons d'accès, en secondes (15 min par défaut — doc d'architecture, sécurité serveur).
+    pub access_ttl_secs: i64,
+    /// Durée des refresh tokens, en secondes (30 jours par défaut).
+    pub refresh_ttl_secs: i64,
+    /// Période de grâce des licences en jours (doc §9.2 — par défaut 7).
+    pub license_grace_days: i64,
+    /// Origines navigateur autorisées (app.varotra.site, www.varotra.site).
+    pub allowed_origins: Vec<String>,
+    pub brevo_api_key: Option<String>,
+    pub brevo_sender_email: Option<String>,
+    pub brevo_sender_name: String,
+    pub support_email: String,
+    pub b2_key_id: Option<String>,
+    pub b2_application_key: Option<String>,
+    pub b2_bucket_id: Option<String>,
+    pub b2_bucket_name: Option<String>,
+    pub admin_bootstrap_token: Option<String>,
+    pub swagger_enabled: bool,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, String> {
+        let database_url = env::var("VAROTRA_DATABASE_URL").map_err(|_| {
+            "VAROTRA_DATABASE_URL manquante (ex. postgres://varotra:…@localhost:5432/varotra)"
+                .to_string()
+        })?;
+        let jwt_secret = env::var("VAROTRA_JWT_SECRET").map_err(|_| {
+            "VAROTRA_JWT_SECRET manquante — générer avec : openssl rand -base64 48".to_string()
+        })?;
+        if jwt_secret.len() < 32 {
+            return Err("VAROTRA_JWT_SECRET doit contenir au moins 32 caractères".to_string());
+        }
+        let allowed_origins = parse_csv("VAROTRA_ALLOWED_ORIGINS");
+        if allowed_origins.is_empty() {
+            return Err("VAROTRA_ALLOWED_ORIGINS est obligatoire".to_string());
+        }
+        for origin in &allowed_origins {
+            let url = reqwest::Url::parse(origin)
+                .map_err(|_| format!("origine CORS invalide : {origin}"))?;
+            if !matches!(url.scheme(), "https" | "http")
+                || url.path() != "/"
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return Err(format!("origine CORS invalide : {origin}"));
+            }
+        }
+        let brevo_api_key = optional_env("BREVO_API_KEY");
+        let brevo_sender_email = optional_env("BREVO_SENDER_EMAIL");
+        if brevo_api_key.is_some() != brevo_sender_email.is_some() {
+            return Err(
+                "BREVO_API_KEY et BREVO_SENDER_EMAIL doivent être définis ensemble".to_string(),
+            );
+        }
+        let b2_key_id = optional_env("B2_KEY_ID");
+        let b2_application_key = optional_env("B2_APPLICATION_KEY");
+        let b2_bucket_id = optional_env("B2_BUCKET_ID");
+        let b2_bucket_name = optional_env("B2_BUCKET_NAME");
+        if [
+            b2_key_id.as_ref(),
+            b2_application_key.as_ref(),
+            b2_bucket_id.as_ref(),
+            b2_bucket_name.as_ref(),
+        ]
+        .iter()
+        .any(|value| value.is_none())
+            && [
+                b2_key_id.as_ref(),
+                b2_application_key.as_ref(),
+                b2_bucket_id.as_ref(),
+                b2_bucket_name.as_ref(),
+            ]
+            .iter()
+            .any(|value| value.is_some())
+        {
+            return Err("B2_KEY_ID, B2_APPLICATION_KEY, B2_BUCKET_ID et B2_BUCKET_NAME doivent être définis ensemble".to_string());
+        }
+        Ok(Self {
+            database_url,
+            bind_addr: bind_addr_from_env(),
+            jwt_secret,
+            access_ttl_secs: parse_env_i64("VAROTRA_ACCESS_TTL_SECS", 900),
+            refresh_ttl_secs: parse_env_i64("VAROTRA_REFRESH_TTL_SECS", 30 * 24 * 3600),
+            license_grace_days: parse_env_i64("VAROTRA_LICENSE_GRACE_DAYS", 7),
+            allowed_origins,
+            brevo_api_key,
+            brevo_sender_email,
+            brevo_sender_name: env::var("BREVO_SENDER_NAME")
+                .unwrap_or_else(|_| "VAROTRA".to_string()),
+            support_email: env::var("VAROTRA_SUPPORT_EMAIL")
+                .unwrap_or_else(|_| "contact@varotra.site".to_string()),
+            b2_key_id,
+            b2_application_key,
+            b2_bucket_id,
+            b2_bucket_name,
+            admin_bootstrap_token: optional_env("VAROTRA_ADMIN_BOOTSTRAP_TOKEN"),
+            swagger_enabled: parse_bool("VAROTRA_SWAGGER_ENABLED", false),
+        })
+    }
+}
+
+fn bind_addr_from_env() -> String {
+    if let Ok(bind_addr) = env::var("VAROTRA_BIND_ADDR") {
+        if !bind_addr.trim().is_empty() {
+            return bind_addr;
+        }
+    }
+    match env::var("PORT") {
+        Ok(port) if port.trim().parse::<u16>().is_ok() => format!("0.0.0.0:{port}"),
+        _ => "0.0.0.0:8080".to_string(),
+    }
+}
+
+fn optional_env(key: &str) -> Option<String> {
+    env::var(key)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn parse_csv(key: &str) -> Vec<String> {
+    env::var(key)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn parse_bool(key: &str, default: bool) -> bool {
+    env::var(key)
+        .ok()
+        .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => Some(true),
+            "false" | "0" | "no" => Some(false),
+            _ => None,
+        })
+        .unwrap_or(default)
+}
+
+fn parse_env_i64(key: &str, default: i64) -> i64 {
+    env::var(key)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(default)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_trop_court_rejete() {
+        env::set_var("VAROTRA_DATABASE_URL", "postgres://localhost/test");
+        env::set_var("VAROTRA_JWT_SECRET", "court");
+        let err = Config::from_env().unwrap_err();
+        assert!(err.contains("32 caractères"));
+        env::remove_var("VAROTRA_DATABASE_URL");
+        env::remove_var("VAROTRA_JWT_SECRET");
+    }
+
+    #[test]
+    fn port_render_est_utilise_quand_bind_absent() {
+        env::remove_var("VAROTRA_BIND_ADDR");
+        env::set_var("PORT", "10000");
+        assert_eq!(bind_addr_from_env(), "0.0.0.0:10000");
+        env::remove_var("PORT");
+    }
+}

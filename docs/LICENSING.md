@@ -1,0 +1,99 @@
+# VAROTRA — Système de licences (Ed25519, hors connexion)
+
+## Principe
+
+- **Paire de clés Ed25519** : la clé **publique** est compilée dans l'application
+  (`varotra-core/src/lib.rs` → `LICENSE_PUBLIC_KEY_B64`) ; la clé **privée** reste sur
+  la machine de l'éditeur et n'est JAMAIS distribuée.
+- Une licence = payload JSON signé : produit, édition, type (perpetual/term/demo),
+  bénéficiaire, dates, éventuel ancrage sur l'identifiant d'installation.
+- Jeton : `base64(payload).base64(signature)` ; fichier `.lic` : JSON
+  `{"payloadB64": "...", "signature": "..."}`.
+- Les jetons signés et fichiers `.lic` sont vérifiés localement avec la clé publique.
+  Les codes d'activation courts sont échangés en ligne contre ces mêmes jetons signés,
+  puis vérifiés localement ; une chaîne non signée ne peut jamais activer le logiciel.
+
+## Outil éditeur (tools/license-generator)
+
+```powershell
+$keyDir = Join-Path $env:LOCALAPPDATA 'VAROTRA\license-keys'
+if (-not (Test-Path (Join-Path $keyDir 'varotra-private.b64'))) {
+  cargo run -p varotra-license-generator -- keygen --out-dir $keyDir
+}
+$privateKey = Join-Path $keyDir 'varotra-private.b64'
+
+cargo run -p varotra-license-generator -- generate `
+  --key "$privateKey" `
+  --licensee "Épicerie XYZ" --type term --days 365 `
+  --edition Standard [--install-id <id>] `
+  --output license.lic --format file
+```
+
+La commande `keygen` ne doit être exécutée qu'une seule fois pour une nouvelle paire.
+Pour une rotation, choisissez un nouveau dossier et mettez à jour la clé publique
+intégrée avant d'émettre des licences. Le script `scripts/make-license.bat` lit la clé privée dans
+`%LOCALAPPDATA%\VAROTRA\license-keys\varotra-private.b64`.
+
+Formats de sortie : `file` (.lic) ou `token` (texte à coller dans Licence → Activer).
+
+## Codes d'activation courts en ligne
+
+Pour émettre une clé de 16 caractères regroupée `XXXX-XXXX-XXXX-XXXX`, générez
+un bundle avec le format `activation` :
+
+```powershell
+cargo run -p varotra-license-generator -- generate `
+  --key "$privateKey" `
+  --licensee "Épicerie XYZ" --type term --days 365 `
+  --edition Standard --output activation.json --format activation
+```
+
+Le fichier contient le code destiné au client et le jeton signé à enregistrer.
+Enregistrez-le sur le serveur avec un compte administrateur plateforme avant de
+transmettre uniquement le code au client :
+
+```powershell
+curl.exe -X POST "$env:VAROTRA_LICENSE_API_BASE_URL/v1/admin/license-activation-codes" `
+  -H "Authorization: Bearer $env:VAROTRA_PLATFORM_ADMIN_TOKEN" `
+  -H "Content-Type: application/json" `
+  --data-binary "@activation.json"
+```
+
+Configurez `VITE_LICENSE_API_BASE_URL` à la racine HTTPS du serveur (sans `/v1`) au
+moment de construire l'application. L'écran d'activation échange le code en
+ligne contre le jeton signé, puis le fait vérifier localement comme auparavant.
+L'import de fichier `.lic`, `.txt` ou `.json` reste disponible hors ligne.
+Protégez le bundle d'émission : il contient le code client et le jeton signé.
+
+La paire doit correspondre : la clé publique intégrée dans
+`varotra-core/src/lib.rs` doit être exactement le contenu de `varotra-public.b64`.
+Après tout changement de clé publique, il faut recompiler et redistribuer
+l'application avant d'utiliser les nouvelles licences. Ne stockez jamais la clé
+privée dans le dépôt, même si elle est ignorée par Git ; conservez-la dans un coffre
+hors ligne et limitez l'accès à l'outil d'émission.
+
+## Rotation des clés (production)
+
+1. Générer une NOUVELLE paire sur une machine hors ligne : `keygen`.
+2. Remplacer `LICENSE_PUBLIC_KEY_B64` dans `varotra-core/src/lib.rs` et recompiler.
+3. Conserver la clé privée dans un coffre ; retirer les clés de développement du dépôt
+   client (`tools/license-generator/keys/`).
+4. Les licences signées avec l'ancienne clé deviennent invalides → planifier la
+   re-distribution des licences aux clients.
+
+## Politique
+
+- **Perpetual** : sans expiration ; **term/demo** : expiration obligatoire (`--days`).
+- Pour la licence commerciale par magasin, l'éditeur émet une licence **perpetual**
+  avec un paiement unique. Le forfait central `lifetime` ne plafonne ni le nombre
+  de caisses, ni les comptes utilisateurs, ni les appareils. Une émission sans
+  `expires_at` crée la licence à vie ; les appareils sont illimités. Une licence
+  active ou en attente empêche une seconde émission pour le même magasin. Aucun
+  renouvellement n'est proposé pour une licence sans expiration. Les anciennes
+  licences à durée limitée restent identifiables par leur date d'expiration.
+- Réactivation après réinstallation : autorisée si la licence n'est pas ancrée à
+  l'identifiant d'installation ; sinon émettre une nouvelle licence avec le
+  nouvel identifiant (affiché dans Licence → Identifiant d'installation).
+- Une seule licence active à la fois ; la désactivation (admin) est historisée.
+- Licences expirées : l'application le signale et bloque l'accès aux fonctions
+  commerciales jusqu'à nouvelle activation.
