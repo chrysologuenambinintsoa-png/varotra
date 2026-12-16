@@ -79,7 +79,7 @@ export class CloudClient {
     private readonly tokenStorage: Storage | null = typeof localStorage === "undefined" ? null : localStorage,
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
-    this.fetchImpl = fetchImpl;
+    this.fetchImpl = fetchImpl.bind(globalThis);
     this.tokens = null;
     this.deviceToken = null;
     this.api = {

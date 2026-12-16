@@ -160,6 +160,26 @@ describe("SyncQueue — file hors connexion (§10.6)", () => {
 });
 
 describe("CloudClient — transport et refresh (§17)", () => {
+  it("appelle fetch avec le contexte global du navigateur", async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchThis: unknown;
+    globalThis.fetch = (async function (this: unknown) {
+      fetchThis = this;
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const client = new CloudClient("http://serveur.test");
+      await client.api.login({ email: "owner@example.test", password: "secret" });
+      expect(fetchThis).toBe(globalThis);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("installe les jetons après la vérification 2FA pour autoriser les appels suivants", async () => {
     const values = new Map<string, string>();
     const storage: Storage = {
