@@ -39,7 +39,6 @@ services:
       B2_APPLICATION_KEY: ${B2_APPLICATION_KEY:-}
       B2_BUCKET_ID: ${B2_BUCKET_ID:-}
       B2_BUCKET_NAME: ${B2_BUCKET_NAME:-}
-      VAROTRA_ADMIN_BOOTSTRAP_TOKEN: ${VAROTRA_ADMIN_BOOTSTRAP_TOKEN:-}
       RUST_LOG: varotra_server=info,tower_http=info
     ports:
       # API publique (derrière reverse-proxy TLS en production).

@@ -6,8 +6,8 @@ use utoipa::openapi::security::{ApiKey, ApiKeyValue, Http, HttpAuthScheme, Secur
 use utoipa::{Modify, OpenApi};
 
 use crate::routes::{
-    admin, audit_routes, auth_routes, compta, devices, files, health, invitations, licenses,
-    members, purchase_orders, push, registers, reports, stores, supplier_portal, sync,
+    audit_routes, auth_routes, compta, devices, files, health, invitations, licenses, members,
+    purchase_orders, push, registers, reports, stores, supplier_portal, sync,
 };
 
 struct SecuritySchemes;
@@ -39,7 +39,6 @@ impl Modify for SecuritySchemes {
     modifiers(&SecuritySchemes),
     paths(
         auth_routes::register,
-        auth_routes::bootstrap_admin,
         auth_routes::login,
         auth_routes::resend_two_factor,
         auth_routes::verify_two_factor,
@@ -116,13 +115,6 @@ impl Modify for SecuritySchemes {
         sync::pull_offline_copy,
         sync::ack,
         sync::resolve_conflicts,
-        admin::list_stores,
-        admin::issue_license,
-        admin::register_license_activation_code,
-        admin::renew_license,
-        admin::suspend_license,
-        admin::reactivate_license,
-        admin::read_audit,
         health::health,
         health::ready,
     ),
@@ -195,14 +187,6 @@ impl Modify for SecuritySchemes {
         sync::SyncPullResponse,
         sync::SyncAckRequest,
         sync::SyncConflictResolutionRequest,
-        admin::AdminStoreDto,
-        admin::IssueLicenseRequest,
-        admin::RegisterLicenseActivationCodeRequest,
-        admin::RegisterLicenseActivationCodeDto,
-        admin::RenewLicenseRequest,
-        admin::SuspendLicenseRequest,
-        admin::AdminLicenseDto,
-        admin::AuditEntryDto,
         health::HealthDto,
     )),
     tags(

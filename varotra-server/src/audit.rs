@@ -1,7 +1,5 @@
 //! Journal d'audit central (doc §17) — chaque opération sensible enregistre
-//! utilisateur, magasin, appareil d'origine, action, détail. Les événements
-//! plateforme (console éditeur) ont `store_id` NULL ; l'accès éditeur aux
-//! données d'un magasin est toujours journalisé (§17 « support éditeur »).
+//! utilisateur, magasin, appareil d'origine, action, détail.
 
 use serde_json::Value;
 use uuid::Uuid;

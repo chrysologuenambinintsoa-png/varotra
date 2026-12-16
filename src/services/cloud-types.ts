@@ -239,39 +239,6 @@ export interface OfflineCopyPullDto {
   server_time: string;
 }
 
-export interface AdminStoreDto {
-  id: string;
-  store_code: string;
-  name: string;
-  owner_email: string;
-  license_status?: string | null;
-  plan_code?: string | null;
-  expires_at?: string | null;
-  devices: number;
-  members: number;
-  status: string;
-  created_at: string;
-}
-
-export interface IssueLicenseBody {
-  store_id: string;
-  plan_code: string;
-  expires_at?: string | null;
-  max_devices?: number | null;
-}
-
-export interface AdminLicenseDto {
-  id: string;
-  store_id: string;
-  plan_code: string;
-  status: string;
-  issued_at: string;
-  activated_at?: string | null;
-  expires_at?: string | null;
-  grace_until?: string | null;
-  max_devices?: number | null;
-}
-
 // ---------- Multi-caisses et consolidation (Phase 5, §E) ----------
 
 export interface CreateRegisterBody {
@@ -399,7 +366,7 @@ export interface ConsolidatedComptaDto {
 
 /** Signature des endpoints exposés par `CloudClient.api`. */
 export interface CloudEndpoints {
-  register(body: RegisterBody): Promise<TokenPair & { user: UserDto }>;
+  register(body: RegisterBody): Promise<UserDto>;
   login(body: LoginBody): Promise<LoginChallengeDto>;
   resendTwoFactor(body: { challenge_id: string; challenge_token: string }): Promise<LoginChallengeDto>;
   verifyTwoFactor(body: { challenge_id: string; challenge_token: string; code: string }): Promise<TokenPair>;
@@ -465,10 +432,4 @@ export interface CloudEndpoints {
   registerPushToken(deviceId: string, token: string): Promise<PushTokenResultDto>;
   revokePushToken(deviceId: string): Promise<PushTokenResultDto>;
   storePushOutbox(storeId: string, status?: string, limit?: number): Promise<OutboxRowDto[]>;
-  adminStores(): Promise<AdminStoreDto[]>;
-  issueLicense(body: IssueLicenseBody): Promise<AdminLicenseDto>;
-  renewLicense(id: string, body: { expires_at: string; max_devices?: number }): Promise<AdminLicenseDto>;
-  suspendLicense(id: string, body: { reason?: string }): Promise<AdminLicenseDto>;
-  reactivateLicense(id: string): Promise<AdminLicenseDto>;
-  adminAudit(limit?: number): Promise<AuditEntryDto[]>;
 }

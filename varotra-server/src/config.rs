@@ -27,7 +27,6 @@ pub struct Config {
     pub b2_application_key: Option<String>,
     pub b2_bucket_id: Option<String>,
     pub b2_bucket_name: Option<String>,
-    pub admin_bootstrap_token: Option<String>,
     pub swagger_enabled: bool,
 }
 
@@ -106,7 +105,6 @@ impl Config {
             b2_application_key,
             b2_bucket_id,
             b2_bucket_name,
-            admin_bootstrap_token: optional_env("VAROTRA_ADMIN_BOOTSTRAP_TOKEN"),
             swagger_enabled: parse_bool("VAROTRA_SWAGGER_ENABLED", false),
         })
     }

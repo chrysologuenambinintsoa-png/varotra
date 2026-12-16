@@ -7,10 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Icons } from "@/components/icons";
-import { Badge, ConfirmDialog, EmptyState, Field, Modal, Spinner, toastError, toastSuccess } from "@/components/ui";
+import { Badge, EmptyState, Field, Modal, Spinner, toastError, toastSuccess } from "@/components/ui";
 import { CLOUD_BASE_URL_KEY, CLOUD_DEFAULT_BASE_URL, CloudClient, storedCloudClient } from "@/services/cloud";
 import { api, type BackupRow, type LocalSyncConflict, type LocalSyncStats, type OfflineStoreCopy, type OfflineStoreCopyEntity } from "@/services/api";
-import type { AccountingPeriodDto, AdminStoreDto, ConsolidatedComptaDto, DeviceDto, OwnerStoresSummaryDto, StoreDto, StoreSummaryDto } from "@/services/cloud-types";
+import type { AccountingPeriodDto, ConsolidatedComptaDto, DeviceDto, OwnerStoresSummaryDto, StoreDto, StoreSummaryDto } from "@/services/cloud-types";
 import type { LoginChallengeDto } from "@/services/cloud-types";
 import { platformAlerts, revenueTrend } from "@/services/platform-metrics";
 import { useApp, useSession } from "@/stores/app";
@@ -33,11 +33,16 @@ export function PlatformModule() {
   const [compta, setCompta] = useState<ConsolidatedComptaDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [periodsFor, setPeriodsFor] = useState<StoreSummaryDto | null>(null);
-  const [licenseConsoleOpen, setLicenseConsoleOpen] = useState(false);
 
   const load = async (c: CloudClient) => {
     setLoading(true);
     try {
+      const stores = await c.api.listStores();
+      if (stores.length === 0) {
+        setSummary(null);
+        setCompta(null);
+        return;
+      }
       const [s, co] = await Promise.all([c.api.ownerStoresSummary(30), c.api.comptaConsolidated(12)]);
       setSummary(s);
       setCompta(co);
@@ -74,9 +79,9 @@ export function PlatformModule() {
       <PlatformSystemOverview client={client} />
       <header className="dashboard-hero">
         <div className="dashboard-hero-copy">
-          <h1>{t("platform.title")}</h1>
+          <h1>{t("platform.ownerTitle")}</h1>
           <div className="dashboard-hero-subtitle">
-            <strong>{t("platform.subtitle")}</strong>
+            <strong>{t("platform.ownerSubtitle")}</strong>
             {compta && <span>{t("platform.generatedAt", { date: new Date(compta.generated_at).toLocaleString() })}</span>}
           </div>
         </div>
@@ -97,9 +102,6 @@ export function PlatformModule() {
         }}>
           <FontAwesomeIcon icon={Icons.lock} /> {t("platform.disconnect")}
         </button>
-        <button className="btn primary sm" onClick={() => setLicenseConsoleOpen((open) => !open)}>
-          <FontAwesomeIcon icon={Icons.license} /> {t("platform.licenseConsole")}
-        </button>
       </header>
 
       <CloudSyncLinkPanel client={client} />
@@ -107,8 +109,6 @@ export function PlatformModule() {
       <OfflineStoreCopies client={client} />
 
       {loading && <Spinner lg label={t("common.loading")} />}
-
-      {licenseConsoleOpen && <EditorLicenseConsole client={client} onClose={() => setLicenseConsoleOpen(false)} />}
 
       {!loading && summary && (
         <>
@@ -862,184 +862,14 @@ function CloudSyncLinkPanel(props: { client: CloudClient }) {
   );
 }
 
-function EditorLicenseConsole(props: { client: CloudClient; onClose: () => void }) {
-  const { t } = useTranslation();
-  const [stores, setStores] = useState<AdminStoreDto[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [working, setWorking] = useState<string | null>(null);
-  const [planCode, setPlanCode] = useState("standard-2026");
-  const [pendingAction, setPendingAction] = useState<{
-    store: AdminStoreDto;
-    kind: "issue" | "suspend" | "reactivate";
-    planCode?: string;
-  } | null>(null);
-
-  const loadStores = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setStores(await props.client.api.adminStores());
-    } catch (e) {
-      setStores(null);
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadStores();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const performAction = async () => {
-    if (!pendingAction) return;
-    const { store, kind } = pendingAction;
-    setWorking(store.id);
-    try {
-      if (kind === "issue") {
-        const selectedPlan = pendingAction.planCode ?? "standard-2026";
-        const maxDevices = selectedPlan === "standard-2026" ? 1 : 5;
-        await props.client.api.issueLicense({
-          store_id: store.id,
-          plan_code: selectedPlan,
-          expires_at: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-          max_devices: maxDevices,
-        });
-        toastSuccess(t("platform.licenseIssued"));
-      } else if (kind === "suspend") {
-        await props.client.api.suspendLicense(store.id, { reason: t("platform.suspensionByEditor") });
-        toastSuccess(t("platform.licenseSuspended"));
-      } else {
-        await props.client.api.reactivateLicense(store.id);
-        toastSuccess(t("platform.licenseReactivated"));
-      }
-      await loadStores();
-    } catch (e) {
-      toastError((e as Error).message);
-    } finally {
-      setWorking(null);
-      setPendingAction(null);
-    }
-  };
-
-  const actionMessage = pendingAction
-    ? pendingAction.kind === "issue"
-      ? t("platform.issuePlanConfirm", {
-        store: pendingAction.store.name,
-        plan: t(`platform.planNames.${pendingAction.planCode ?? planCode}`),
-      })
-      : pendingAction.kind === "suspend"
-        ? t("platform.suspendLicenseConfirm", { store: pendingAction.store.name })
-        : t("platform.reactivateLicenseConfirm", { store: pendingAction.store.name })
-    : "";
-
-  return (
-    <section className="card mb-2" aria-labelledby="editor-license-title">
-      <div className="card-head">
-        <h3 id="editor-license-title">{t("platform.licenseManagement")}</h3>
-        <span className="spacer" />
-        <button className="btn ghost sm" disabled={loading} onClick={() => void loadStores()}>
-          <FontAwesomeIcon icon={Icons.restore} /> {t("common.refresh")}
-        </button>
-        <button className="btn ghost sm icon-only" aria-label={t("common.close")} onClick={props.onClose}>
-          <FontAwesomeIcon icon={Icons.close} />
-        </button>
-      </div>
-
-      {loading && <Spinner label={t("common.loading")} />}
-      {error && <div className="card-body" role="alert"><div className="license-error">{error}</div></div>}
-      {!loading && (
-        <div className="card-body">
-          <Field label={t("platform.planToIssue")}>
-            <Select className="select" value={planCode} onChange={(event) => setPlanCode(event.target.value)}>
-              <option value="standard-2026">{t("platform.planNames.standard-2026")} — 200 000 Ar/an · 1 magasin · 1 appareil</option>
-              <option value="pro-2026">{t("platform.planNames.pro-2026")} — 300 000 Ar/an · 3 magasins · 5 appareils par magasin</option>
-              <option value="multi-2026">{t("platform.planNames.multi-2026")} — 600 000 Ar/an · 6 magasins · 5 appareils par magasin</option>
-            </Select>
-          </Field>
-        </div>
-      )}
-      {!loading && stores && stores.length === 0 && (
-        <div className="card-body"><EmptyState icon="store" title={t("platform.noStores")} /></div>
-      )}
-      {!loading && stores && stores.length > 0 && (
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>{t("platform.licenseStore")}</th>
-                <th>{t("platform.licenseOwner")}</th>
-                <th>{t("platform.licenseStatus")}</th>
-                <th>{t("platform.licensePlan")}</th>
-                <th>{t("platform.licenseExpiry")}</th>
-                <th className="num">{t("platform.licenseDevices")}</th>
-                <th className="num">{t("platform.licenseMembers")}</th>
-                <th>{t("common.actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stores.map((store) => {
-                const status = store.license_status;
-                const tone = status === "active" ? "green" : status === "suspended" || status === "expired" ? "red" : "amber";
-                return (
-                  <tr key={store.id}>
-                    <td><strong>{store.name}</strong><div className="tiny muted">{store.store_code}</div></td>
-                    <td>{store.owner_email}</td>
-                    <td>
-                      <Badge tone={status ? tone : "gray"}>
-                        {t(`platform.licenseStates.${status ?? "none"}`, { defaultValue: status ?? t("platform.noLicense") })}
-                      </Badge>
-                    </td>
-                    <td>{store.plan_code === "lifetime" ? t("platform.lifetime") : store.plan_code ?? "—"}</td>
-                    <td>{store.expires_at ? new Date(store.expires_at).toLocaleDateString() : status ? t("platform.lifetime") : "—"}</td>
-                    <td className="num">{store.devices.toLocaleString()}</td>
-                    <td className="num">{store.members.toLocaleString()}</td>
-                    <td className="row-actions">
-                      {store.status === "active" && (!status || status === "expired" || status === "terminated") && (
-                        <button className="btn primary sm" disabled={working === store.id} onClick={() => setPendingAction({ store, kind: "issue", planCode })}>
-                          {t("platform.issuePlan")}
-                        </button>
-                      )}
-                      {status === "active" && (
-                        <button className="btn danger sm" disabled={working === store.id} onClick={() => setPendingAction({ store, kind: "suspend" })}>
-                          {t("platform.suspendLicense")}
-                        </button>
-                      )}
-                      {status === "suspended" && (
-                        <button className="btn ghost sm" disabled={working === store.id} onClick={() => setPendingAction({ store, kind: "reactivate" })}>
-                          {t("platform.reactivateLicense")}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {pendingAction && (
-        <ConfirmDialog
-          title={t(`platform.${pendingAction.kind}LicenseTitle`)}
-          message={actionMessage}
-          danger={pendingAction.kind === "suspend"}
-          onConfirm={() => void performAction()}
-          onCancel={() => setPendingAction(null)}
-        />
-      )}
-    </section>
-  );
-}
-
 function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
   const { t } = useTranslation();
   const savedBase = useMemo(() => localStorage.getItem(CLOUD_BASE_URL_KEY) ?? CLOUD_DEFAULT_BASE_URL, []);
   const [baseUrl, setBaseUrl] = useState(savedBase);
   const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
+  const [isRegistering, setIsRegistering] = useState(false);
   const [challenge, setChallenge] = useState<LoginChallengeDto | null>(null);
   const [code, setCode] = useState("");
   const [resendSeconds, setResendSeconds] = useState(0);
@@ -1064,10 +894,21 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
   }, [challenge, resendSeconds]);
 
   const submit = async () => {
-    if (!baseUrl.trim() || !email.trim() || !password) return;
+    if (!baseUrl.trim() || !email.trim() || !password || (isRegistering && !fullName.trim())) return;
     setBusy(true);
     const c = new CloudClient(baseUrl.trim());
     try {
+      if (isRegistering) {
+        await c.api.register({
+          email: email.trim(),
+          password,
+          full_name: fullName.trim(),
+        });
+        setIsRegistering(false);
+        setPassword("");
+        toastSuccess(t("platform.accountCreated"));
+        return;
+      }
       const issued = await c.api.login({ email: email.trim(), password });
       setChallenge(issued);
       setResendSeconds(issued.resend_after_seconds);
@@ -1136,7 +977,7 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
         <span className="platform-connect-icon"><FontAwesomeIcon icon={Icons.server} /></span>
         <div>
           <h3 id="platform-connect-title">{t("platform.connectTitle")}</h3>
-          <p>{t("platform.connectHint")}</p>
+          <p>{t("platform.accountSeparationHint")}</p>
         </div>
       </div>
       <form className="card-body platform-connect-form" onSubmit={(event) => {
@@ -1144,6 +985,7 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
         if (challenge) void verify();
         else void submit();
       }}>
+        {!challenge && isRegistering && <p className="muted">{t("platform.createOwnerHint")}</p>}
         {!challenge && <Field label={t("platform.serverUrl")} required>
           <input
             className="input"
@@ -1165,11 +1007,22 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
             required
           />
         </Field>}
+        {!challenge && isRegistering && <Field label={t("platform.fullName")} required>
+          <input
+            className="input"
+            type="text"
+            autoComplete="name"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            required
+          />
+        </Field>}
         {!challenge && <Field label={t("platform.password")} required>
           <input
             className="input"
             type="password"
-            autoComplete="current-password"
+            autoComplete={isRegistering ? "new-password" : "current-password"}
+            minLength={isRegistering ? 8 : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -1210,13 +1063,23 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
         )}
         <button className="btn primary platform-connect-submit" type="submit" disabled={
           busy
-          || (!challenge && (!baseUrl.trim() || !email.trim() || !password))
+          || (!challenge && (!baseUrl.trim() || !email.trim() || !password || (isRegistering && !fullName.trim())))
           || (Boolean(challenge) && code.replace(/-/g, "").length !== 9)
         }>
           <FontAwesomeIcon icon={Icons.server} /> {busy
             ? t("common.loading")
-            : challenge ? t("platform.twoFactor.verify") : t("platform.connect")}
+            : challenge ? t("platform.twoFactor.verify") : isRegistering ? t("platform.createAccount") : t("platform.connect")}
         </button>
+        {!challenge && (
+          <button
+            className="btn ghost platform-connect-submit"
+            type="button"
+            disabled={busy}
+            onClick={() => setIsRegistering((current) => !current)}
+          >
+            {t(isRegistering ? "platform.haveAccount" : "platform.createOwnerAccount")}
+          </button>
+        )}
       </form>
     </section>
   );

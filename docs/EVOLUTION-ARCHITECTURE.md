@@ -180,7 +180,7 @@ Lecture du prompt maître exigence par exigence :
 | Espace client | Clients = fiches locales | Comptes clients globaux + tickets numériques + fidélité | §13 |
 | Android (3 profils) | Absent | Application Flutter unique, 3 expériences | §14 |
 | Notifications centralisées | Table locale existante | Centre de notifications serveur + push FCM | §6.4, §14 |
-| Administration éditeur | `tools/license-generator` CLI | Console éditeur web | §6.4 |
+| Administration des licences | `tools/license-generator` CLI hors ligne | Aucune console admin ; activation des licences depuis l'application client | §6.4 |
 
 ---
 
@@ -292,10 +292,9 @@ versions (`updated_at` + `row_version`) avec règles de conflit dédiées (§10.
 | Composant | Responsabilités |
 | --- | --- |
 | `varotra-core` (existant) | Logique métier locale, transactions SQLite, comptabilité, PDF, licences (vérification) |
-| `varotra-server` (nouveau) | Identité globale, magasins, licences, invitations, appareils, synchronisation, commandes fournisseurs multi-parties, espace client, notifications, audit central, console éditeur (API) |
-| Client Windows (évolué) | + écran « Plateforme » (connexion compte, invitation des employés, appareils, état de sync), + sélection de magasin (propriétaire multi-magasins), + multi-caisses, + panneau d'administration des licences par magasin |
+| `varotra-server` (nouveau) | Identité globale, magasins, licences, invitations, appareils, synchronisation, commandes fournisseurs multi-parties, espace client, notifications et audit central |
+| Client Windows (évolué) | + écran « Plateforme » (connexion compte propriétaire, invitation des employés, appareils, état de sync), + sélection de magasin, + multi-caisses, + activation et consultation des licences |
 | Application Android (nouveau) | 3 expériences par rôle, cache local, sync, scan, push |
-| Console éditeur (nouveau) | Gestion licences/forfaits/magasins/paiements/support (web admin) |
 
 ### 5.2 Flux métier clé — commande fournisseur connectée (exemple cible)
 
@@ -346,7 +345,6 @@ varotra-server/
     │   ├── suppliers.rs    # /v1/supplier/* (portail fournisseur)
     │   ├── customers.rs    # /v1/customer/* (espace client)
     │   ├── notifications.rs# /v1/notifications/* + push FCM
-    │   └── admin.rs        # /v1/admin/*   (console éditeur, support journalisé)
     ├── domain/
     │   ├── plans.rs        # forfaits et limites (configurables, en base)
     │   ├── licensing.rs    # signature Ed25519 des jetons, cycle de vie
@@ -399,7 +397,6 @@ varotra-server/
 | Portail fournisseur | `GET /v1/supplier/partnerships`, `GET .../orders`, `POST .../documents`, `GET .../payments` | Android fournisseur |
 | Espace client | `GET /v1/customer/stores`, `GET .../catalog` (produits autorisés), `GET .../purchases`, `.../tickets`, `.../loyalty`, `POST .../orders` (réservation) | Android client |
 | Notifications | `GET /v1/notifications`, `POST .../{id}/read`, `POST /v1/push/register` | tous |
-| Console éditeur | `POST /v1/admin/licenses`, `PATCH .../suspend`, `.../renew`, `GET /v1/admin/stores`, `.../payments`, `POST .../support-access` (temporaire journalisé) | console |
 | Rapports consolidés | `GET /v1/reports/sales`, `/stock`, `/finance`, `/purchases` (filtres période/caisse/utilisateur/magasin) | Windows |
 
 Versionnement d'API : préfixe `/v1/`, évolution additive uniquement, dépréciations
@@ -805,9 +802,9 @@ correspondante (navigation tactile dédiée, aucune WebView de l'app Windows).
 4. **Achats enrichis** : statuts étendus, approbation des propositions fournisseur,
    vérification des documents, historique de circuit.
 5. **Licences par magasin** : affichage du forfait, des limites et du statut ;
-   renouvellement via console éditeur.
-6. **Administration des utilisateurs** : liste des membres (comptes centraux + comptes
-   locaux), suspension, rôles et permissions (existants + nouveaux modules).
+   renouvellement par import d'une nouvelle licence signée.
+6. **Gestion de l'équipe par le propriétaire client** : liste des membres, suspension,
+   rôles et permissions du magasin.
 
 ---
 
@@ -889,7 +886,7 @@ répartis ci-dessous.
 
 | Phase | Contenu | Scénarios couverts (§26 du prompt) |
 | --- | --- | --- |
-| **Ph.2 — Auth, magasins, licences** | Crate `varotra-server` (auth, stores, memberships, invitations, devices, licences hybrides), console éditeur v1, écran Windows « Plateforme » v1, migrations locales 0008 | 1, 2, 20, 21, 23 |
+| **Ph.2 — Auth, magasins, licences** | Crate `varotra-server` (auth, stores, memberships, invitations, devices, licences hybrides), écran Windows « Plateforme », migrations locales 0008 | 1, 2, 20, 21, 23 |
 | **Ph.3 — Synchronisation** | `sync_engine` serveur + client Windows (queue, pull, ack, conflits, indicateurs), migrations 0009 | 6, 7, 13, 25 |
 | **Ph.4 — Multi-caisses** | bindings caisse↔appareil↔caissier, sélection de caisse, consolidation, migrations 0010 | 5, 14 |
 | **Ph.5 — Fournisseurs & achats** | comptes fournisseurs, partenariats, circuit de commande 14 statuts, documents, notifications, migrations 0011/0013 | 8, 9, 15, 16, 19 |

@@ -1,6 +1,6 @@
 //! Bibliothèque du serveur central VAROTRA — exposition publique des modules
 //! pour les tests d'intégration bout-en-bout (`tests/integration_pg.rs`) et les
-//! futurs consumers (worker de tâches différées, CLI de la console éditeur).
+//! futurs consumers (worker de tâches différées).
 //! Le binaire `main.rs` ne conserve que le démarrage (config, pool, écoute).
 
 pub mod audit;

@@ -4,7 +4,7 @@
 //! rotation, sessions persistées dans `device_sessions`.
 
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use rand::RngCore;
@@ -92,19 +92,6 @@ pub struct UserDto {
     pub is_active: bool,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct BootstrapAdminRequest {
-    pub email: String,
-    pub password: String,
-    pub full_name: String,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct BootstrapAdminDto {
-    pub user_id: String,
-    pub tokens: TokenPair,
-}
-
 #[derive(Debug, sqlx::FromRow)]
 struct AccountRow {
     id: Uuid,
@@ -125,18 +112,19 @@ struct SessionRow {
 
 // ---------- Handlers ----------
 
-/// Création d'un compte global puis connexion immédiate.
+/// Création d'un compte propriétaire. La connexion et sa vérification 2FA
+/// sont effectuées séparément via `/login`.
 #[utoipa::path(post, path = "/v1/auth/register", tag = "auth",
     request_body = RegisterRequest,
     responses(
-        (status = 201, description = "Compte créé, jetons émis", body = TokenPair),
+        (status = 201, description = "Compte créé", body = UserDto),
         (status = 400, description = "Champ invalide"),
         (status = 409, description = "Email déjà utilisé")
     ))]
 pub async fn register(
     State(state): State<AppState>,
     Json(req): Json<RegisterRequest>,
-) -> AppResult<(StatusCode, Json<TokenPair>)> {
+) -> AppResult<(StatusCode, Json<UserDto>)> {
     let email = normalize_email(&req.email)?;
     let full_name = req.full_name.trim().to_string();
     if full_name.is_empty() {
@@ -166,94 +154,14 @@ pub async fn register(
     .bind(now)
     .execute(&state.pool)
     .await?;
-    let pair = issue_token_pair(&state, user_id).await?;
-    Ok((StatusCode::CREATED, Json(pair)))
-}
-
-/// Création unique du premier administrateur plateforme.
-///
-/// L'endpoint reste disponible dans le routeur mais refuse toute requête dès
-/// qu'un administrateur existe. Le jeton bootstrap est tenu hors du code et
-/// doit être supprimé des variables Render après l'initialisation.
-#[utoipa::path(post, path = "/v1/auth/bootstrap-admin", tag = "auth",
-    request_body = BootstrapAdminRequest,
-    responses(
-        (status = 201, description = "Administrateur initial créé", body = BootstrapAdminDto),
-        (status = 401, description = "Jeton bootstrap invalide"),
-        (status = 404, description = "Bootstrap désactivé"),
-        (status = 409, description = "Administrateur déjà initialisé")
-    ))]
-pub async fn bootstrap_admin(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<BootstrapAdminRequest>,
-) -> AppResult<(StatusCode, Json<BootstrapAdminDto>)> {
-    let Some(expected) = state.config.admin_bootstrap_token.as_deref() else {
-        return Err(AppError::NotFound("bootstrap désactivé".to_string()));
-    };
-    let provided = headers
-        .get("x-bootstrap-token")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-    if !constant_time_equal(provided.as_bytes(), expected.as_bytes()) {
-        return Err(AppError::Unauthorized(
-            "jeton bootstrap invalide".to_string(),
-        ));
-    }
-    let email = normalize_email(&req.email)?;
-    let full_name = req.full_name.trim().to_string();
-    if full_name.is_empty() {
-        return Err(AppError::BadRequest("nom complet requis".to_string()));
-    }
-    if req.password.len() < 12 {
-        return Err(AppError::BadRequest(
-            "mot de passe : 12 caractères minimum".to_string(),
-        ));
-    }
-    let hash = password::hash_password(&req.password)
-        .map_err(|error| AppError::Internal(format!("hachage : {error}")))?;
-    let user_id = Uuid::new_v4();
-    let now = Utc::now();
-    let mut transaction = state.pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('varotra_platform_bootstrap'))")
-        .execute(&mut *transaction)
-        .await?;
-    let already_initialized: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM account_users WHERE is_platform_admin)")
-            .fetch_one(&mut *transaction)
-            .await?;
-    if already_initialized {
-        return Err(AppError::Conflict(
-            "administrateur plateforme déjà initialisé".to_string(),
-        ));
-    }
-    sqlx::query(
-        "INSERT INTO account_users \
-         (id, email, password_hash, full_name, account_type, is_active, is_platform_admin, failed_attempts, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, 'user', TRUE, TRUE, 0, $5, $5)",
-    )
-    .bind(user_id)
-    .bind(&email)
-    .bind(hash)
-    .bind(&full_name)
-    .bind(now)
-    .execute(&mut *transaction)
-    .await?;
-    transaction.commit().await?;
-    let tokens = issue_token_pair(&state, user_id).await?;
-    sqlx::query(
-        "INSERT INTO audit_log (id, actor, action, entity_type, entity_id, detail) \
-         VALUES ($1, $2, 'platform.admin_bootstrapped', 'account', $2, '{}'::jsonb)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(user_id)
-    .execute(&state.pool)
-    .await?;
     Ok((
         StatusCode::CREATED,
-        Json(BootstrapAdminDto {
-            user_id: user_id.to_string(),
-            tokens,
+        Json(UserDto {
+            id: user_id.to_string(),
+            email,
+            full_name,
+            account_type: "user".to_string(),
+            is_active: true,
         }),
     ))
 }
@@ -269,14 +177,14 @@ fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod bootstrap_tests {
+mod two_factor_tests {
     use super::{
         constant_time_equal, generate_verification_code, normalize_verification_code,
         TWO_FACTOR_ALPHABET,
     };
 
     #[test]
-    fn comparaison_bootstrap_constante_et_strictement_egalitaire() {
+    fn comparaison_constante_et_strictement_egalitaire() {
         assert!(constant_time_equal(b"secret", b"secret"));
         assert!(!constant_time_equal(b"secret", b"Secret"));
         assert!(!constant_time_equal(b"short", b"longer"));
@@ -758,7 +666,8 @@ pub async fn me(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json
     let uid = Uuid::parse_str(&auth.user_id)
         .map_err(|_| AppError::Unauthorized("compte invalide".to_string()))?;
     let row: Option<(Uuid, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id, email, full_name, account_type, is_active FROM account_users WHERE id = $1",
+        "SELECT id, email, full_name, account_type, is_active \
+         FROM account_users WHERE id = $1",
     )
     .bind(uid)
     .fetch_optional(&state.pool)

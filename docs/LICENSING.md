@@ -36,10 +36,16 @@ intégrée avant d'émettre des licences. Le script `scripts/make-license.bat` l
 
 Formats de sortie : `file` (.lic) ou `token` (texte à coller dans Licence → Activer).
 
-## Codes d'activation courts en ligne
+## Codes d'activation courts déjà enregistrés
 
-Pour émettre une clé de 16 caractères regroupée `XXXX-XXXX-XXXX-XXXX`, générez
-un bundle avec le format `activation` :
+Les codes courts enregistrés avant la suppression de l'administration plateforme
+peuvent toujours être échangés en ligne contre leur jeton signé. L'API ne permet
+plus d'enregistrer de nouveaux codes. Pour une nouvelle licence, utilisez le
+format `file` ou `token` et transmettez le fichier ou le jeton au client pour
+activation dans l'application.
+
+Un bundle d'activation peut toujours être généré localement avec le format
+`activation` :
 
 ```powershell
 cargo run -p varotra-license-generator -- generate `
@@ -48,16 +54,8 @@ cargo run -p varotra-license-generator -- generate `
   --edition Standard --output activation.json --format activation
 ```
 
-Le fichier contient le code destiné au client et le jeton signé à enregistrer.
-Enregistrez-le sur le serveur avec un compte administrateur plateforme avant de
-transmettre uniquement le code au client :
-
-```powershell
-curl.exe -X POST "$env:VAROTRA_LICENSE_API_BASE_URL/v1/admin/license-activation-codes" `
-  -H "Authorization: Bearer $env:VAROTRA_PLATFORM_ADMIN_TOKEN" `
-  -H "Content-Type: application/json" `
-  --data-binary "@activation.json"
-```
+Le fichier contient le code destiné au client et le jeton signé; sans route
+d'enregistrement, ce code ne peut pas être activé par le flux en ligne.
 
 Configurez `VITE_LICENSE_API_BASE_URL` à la racine HTTPS du serveur (sans `/v1`) au
 moment de construire l'application. L'écran d'activation échange le code en
@@ -94,6 +92,7 @@ hors ligne et limitez l'accès à l'outil d'émission.
 - Réactivation après réinstallation : autorisée si la licence n'est pas ancrée à
   l'identifiant d'installation ; sinon émettre une nouvelle licence avec le
   nouvel identifiant (affiché dans Licence → Identifiant d'installation).
-- Une seule licence active à la fois ; la désactivation (admin) est historisée.
+- Une seule licence active à la fois ; les changements d'état déjà historisés
+  sont conservés.
 - Licences expirées : l'application le signale et bloque l'accès aux fonctions
   commerciales jusqu'à nouvelle activation.

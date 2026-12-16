@@ -11,8 +11,8 @@ use utoipa_swagger_ui::SwaggerUi;
 
 use crate::openapi::ApiDoc;
 use crate::routes::{
-    admin, audit_routes, auth_routes, compta, devices, files, health, invitations, licenses,
-    members, purchase_orders, push, registers, reports, stores, supplier_portal, sync,
+    audit_routes, auth_routes, compta, devices, files, health, invitations, licenses, members,
+    purchase_orders, push, registers, reports, stores, supplier_portal, sync,
 };
 use crate::state::AppState;
 
@@ -42,7 +42,6 @@ pub fn build_router(state: AppState) -> Router {
         .expose_headers([header::CONTENT_DISPOSITION]);
     let api = Router::new()
         .route("/auth/register", post(auth_routes::register))
-        .route("/auth/bootstrap-admin", post(auth_routes::bootstrap_admin))
         .route("/auth/login", post(auth_routes::login))
         .route(
             "/auth/two-factor/resend",
@@ -238,21 +237,7 @@ pub fn build_router(state: AppState) -> Router {
         // Licences
         .route("/licenses/redeem", post(licenses::redeem_license_code))
         .route("/licenses/status", get(licenses::license_status))
-        .route("/licenses/activate", post(licenses::activate_license))
-        // Console éditeur (accès journalisé, §17)
-        .route("/admin/stores", get(admin::list_stores))
-        .route("/admin/licenses", post(admin::issue_license))
-        .route(
-            "/admin/license-activation-codes",
-            post(admin::register_license_activation_code),
-        )
-        .route("/admin/licenses/:id/renew", post(admin::renew_license))
-        .route("/admin/licenses/:id/suspend", post(admin::suspend_license))
-        .route(
-            "/admin/licenses/:id/reactivate",
-            post(admin::reactivate_license),
-        )
-        .route("/admin/audit", get(admin::read_audit));
+        .route("/licenses/activate", post(licenses::activate_license));
 
     let router = Router::new()
         .route("/health", get(health::health))
@@ -303,7 +288,6 @@ mod tests {
             b2_application_key: None,
             b2_bucket_id: None,
             b2_bucket_name: None,
-            admin_bootstrap_token: None,
             swagger_enabled: true,
         };
         AppState {
@@ -523,10 +507,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn routes_admin_et_audit_sans_jeton_rejetees_401() {
+    async fn routes_audit_et_gestion_magasin_sans_jeton_rejetees_401() {
         for (method, uri) in [
-            ("GET", "/v1/admin/stores"),
-            ("GET", "/v1/admin/audit"),
             (
                 "GET",
                 "/v1/stores/00000000-0000-0000-0000-000000000003/audit",
@@ -550,6 +532,24 @@ mod tests {
                 res.status(),
                 StatusCode::UNAUTHORIZED,
                 "{uri} doit exiger un jeton"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn routes_administration_plateforme_supprimees() {
+        for (method, uri) in [
+            ("POST", "/v1/auth/bootstrap-admin"),
+            ("GET", "/v1/admin/stores"),
+            ("GET", "/v1/admin/audit"),
+            ("POST", "/v1/admin/licenses"),
+            ("POST", "/v1/admin/license-activation-codes"),
+        ] {
+            let res = call(build_router(test_state()), method, uri, &[], None).await;
+            assert_eq!(
+                res.status(),
+                StatusCode::NOT_FOUND,
+                "{uri} doit être absent"
             );
         }
     }
@@ -589,8 +589,6 @@ mod tests {
             "/v1/devices/me",
             "/v1/devices/{id}",
             "/v1/stores/{id}/pairing-codes",
-            "/v1/admin/licenses",
-            "/v1/admin/stores",
             "/v1/stores/{id}/members",
             "/v1/stores/{id}/audit",
         ] {
@@ -599,6 +597,8 @@ mod tests {
                 "route manquante du contrat : {route}"
             );
         }
+        assert!(!paths.contains_key("/v1/auth/bootstrap-admin"));
+        assert!(!paths.keys().any(|path| path.starts_with("/v1/admin/")));
         assert_eq!(
             doc["components"]["securitySchemes"]["deviceToken"]["name"],
             "x-device-token"

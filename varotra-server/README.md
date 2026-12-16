@@ -2,7 +2,7 @@
 
 Serveur central VAROTRA (Phases 2-4 du [plan d'architecture](../docs/EVOLUTION-ARCHITECTURE.md) §21.1) :
 **Axum + SQLx/PostgreSQL** — authentification JWT, magasins, memberships, licences hybrides,
-RBAC serveur, invitations, appareils, audit central, synchronisation hors connexion, console éditeur.
+RBAC serveur, invitations, appareils, audit central et synchronisation hors connexion.
 
 ## Périmètre livré
 
@@ -42,9 +42,9 @@ RBAC serveur, invitations, appareils, audit central, synchronisation hors connex
   compatible avec les changements métier capturés par le client local : catalogues,
   stock, achats, ventes, caisse, finances et comptabilité. Les conflits sont
   conservés; aucune fusion LWW universelle.
-- **Console éditeur** — `/v1/admin/stores`, `/v1/admin/licenses` (émission,
-  renouvellement, suspension, réactivation), `/v1/admin/audit` ; réservée aux comptes
-  `is_platform_admin`, **chaque accès journalisé**.
+- **Administration plateforme** — aucun rôle, bootstrap ou endpoint d'administration VAROTRA
+  n'est exposé par le serveur. Les clients consultent, activent ou échangent les licences
+  préalablement provisionnées via les routes `/v1/licenses`.
 - **Contrat OpenAPI v1.1** — généré par utoipa, servi sur `/swagger-ui` et
   `/api-docs/openapi.json` (référence unique des clients Windows et Android).
 - **Migrations PostgreSQL** — `0001_platform.sql` (tables plateforme du §7.1,

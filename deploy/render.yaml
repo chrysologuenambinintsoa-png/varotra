@@ -38,7 +38,5 @@ services:
         sync: false
       - key: B2_BUCKET_NAME
         sync: false
-      - key: VAROTRA_ADMIN_BOOTSTRAP_TOKEN
-        sync: false
       - key: RUST_LOG
         value: varotra_server=info,tower_http=info

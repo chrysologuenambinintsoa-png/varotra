@@ -136,32 +136,14 @@ Les routes `/v1/files`, `/v1/files/{id}` utilisent une authentification Bearer,
 limitent les fichiers à 10 Mo et enregistrent les métadonnées dans PostgreSQL.
 La clé B2 reste uniquement côté serveur.
 
-## 7. Premier administrateur plateforme
+## 7. Premier compte client
 
-1. Définir temporairement un jeton aléatoire d'au moins 32 caractères :
-
-```text
-VAROTRA_ADMIN_BOOTSTRAP_TOKEN=<jeton-long-et-aléatoire>
-```
-
-2. Appeler une seule fois :
-
-```http
-POST https://api.varotra.site/v1/auth/bootstrap-admin
-X-Bootstrap-Token: <jeton>
-Content-Type: application/json
-
-{
-  "email": "admin@varotra.site",
-  "password": "<mot-de-passe-de-12-caracteres-minimum>",
-  "full_name": "Administrateur VAROTRA"
-}
-```
-
-3. Vérifier la connexion depuis **Plateforme**.
-4. Supprimer immédiatement `VAROTRA_ADMIN_BOOTSTRAP_TOKEN` de Render puis
-   redéployer. L'endpoint refuse toute nouvelle initialisation dès qu'un
-   administrateur existe.
+L'application ne possède pas de compte ni d'interface d'administration VAROTRA.
+Chaque client crée son compte propriétaire depuis **Plateforme → Connexion au
+serveur central → Créer un compte propriétaire** dans l'application. Après
+connexion et vérification par code e-mail, il crée ses établissements, gère les
+employés et associe les postes. Les ventes restent locales et se synchronisent
+vers le serveur central lorsque le réseau est disponible.
 
 ## 8. Secrets et rotation
 
@@ -170,8 +152,7 @@ Conserver tous les secrets dans le gestionnaire de variables de Render :
 - `VAROTRA_DATABASE_URL` ;
 - `VAROTRA_JWT_SECRET` ;
 - `BREVO_API_KEY` ;
-- `B2_APPLICATION_KEY` ;
-- `VAROTRA_ADMIN_BOOTSTRAP_TOKEN` temporairement.
+- `B2_APPLICATION_KEY`.
 
 Ne jamais placer ces valeurs dans le frontend, dans `VITE_*`, dans Git ou dans
 les captures d'écran. La rotation de `VAROTRA_JWT_SECRET` invalide les sessions

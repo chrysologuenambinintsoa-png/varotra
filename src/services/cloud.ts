@@ -152,12 +152,6 @@ export class CloudClient {
       revokePushToken: (deviceId) => this.request("DELETE", `/devices/${deviceId}/push-token`),
       storePushOutbox: (storeId, status, limit = 100) =>
         this.request("GET", `/stores/${storeId}/push/outbox?limit=${limit}${status ? `&status=${status}` : ""}`),
-      adminStores: () => this.request("GET", "/admin/stores"),
-      issueLicense: (body) => this.request("POST", "/admin/licenses", { body }),
-      renewLicense: (id, body) => this.request("POST", `/admin/licenses/${id}/renew`, { body }),
-      suspendLicense: (id, body) => this.request("POST", `/admin/licenses/${id}/suspend`, { body }),
-      reactivateLicense: (id) => this.request("POST", `/admin/licenses/${id}/reactivate`, { body: {} }),
-      adminAudit: (limit = 100) => this.request("GET", `/admin/audit?limit=${limit}`),
     };
   }
 

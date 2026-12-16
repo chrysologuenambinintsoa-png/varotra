@@ -1,6 +1,5 @@
 //! Routes de l'API v1 et garde-fous d'appartenance aux magasins.
 
-pub mod admin;
 pub mod audit_routes;
 pub mod auth_routes;
 pub mod compta;

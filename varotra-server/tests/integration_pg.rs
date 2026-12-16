@@ -5,10 +5,10 @@
 //!
 //! Sans cette variable, les tests s'annulent proprement (aucune base requise
 //! pour `cargo test` standard). Ils valident le parcours complet du cahier des
-//! charges §9 : création de magasin, émission + activation de licence,
+//! charges §9 : création de magasin, activation de licence,
 //! invitation + acceptation, enrôlement d'appareils, RBAC et isolation entre
 //! magasins, synchronisation idempotente (aucun doublon), révocation d'appareil,
-//! suspension / réactivation de licence.
+//! suspensions de licence.
 
 use std::sync::Arc;
 
@@ -38,7 +38,6 @@ fn test_config() -> Config {
         b2_application_key: None,
         b2_bucket_id: None,
         b2_bucket_name: None,
-        admin_bootstrap_token: None,
         swagger_enabled: false,
     }
 }
@@ -121,11 +120,52 @@ async fn register(app: &axum::Router, email: &str) -> UserCtx {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "register {email} : {body}");
-    let token = body["access_token"].as_str().unwrap().to_string();
-    // TokenPair ne contient pas le profil : l'identifiant vient de /auth/me.
-    let (status, me) = call_json(app, "GET", "/v1/auth/me", Some(&token), None).await;
-    assert_eq!(status, StatusCode::OK, "me {email} : {me}");
-    UserCtx { token, user_id: me["id"].as_str().unwrap().to_string() }
+    let user_id = body["id"].as_str().unwrap().to_string();
+    let token = varotra_server::auth::tokens::new_access_token(
+        "secret-integration-0123456789abcdef0123456789abcdef",
+        &user_id,
+        None,
+        900,
+    )
+    .unwrap();
+    UserCtx { token, user_id }
+}
+
+async fn create_test_license(
+    pool: &sqlx::PgPool,
+    store_id: &str,
+    plan_code: &str,
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    max_devices: Option<i32>,
+) -> uuid::Uuid {
+    let store_id = uuid::Uuid::parse_str(store_id).unwrap();
+    let license_id = uuid::Uuid::new_v4();
+    let entitlement_id = (plan_code != "lifetime").then_some(license_id);
+    sqlx::query(
+        "INSERT INTO store_licenses \
+         (id, store_id, plan_code, status, expires_at, max_devices, account_entitlement_id) \
+         VALUES ($1, $2, $3, 'pending', $4, $5, $6)",
+    )
+    .bind(license_id)
+    .bind(store_id)
+    .bind(plan_code)
+    .bind(expires_at)
+    .bind(max_devices)
+    .bind(entitlement_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO license_history (id, store_license_id, event, detail) \
+         VALUES ($1, $2, 'issued', $3)",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(license_id)
+    .bind(json!({ "plan": plan_code }))
+    .execute(pool)
+    .await
+    .unwrap();
+    license_id
 }
 
 /// Parcours complet §9 — ignoré sans VAROTRA_TEST_DATABASE_URL.
@@ -137,13 +177,8 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
         return;
     };
 
-    // 1. Propriétaire + console éditeur (promotion directe, l'éditeur n'est pas exposé publiquement).
+    // 1. Création d'un compte propriétaire.
     let owner = register(&app, &unique("proprio")).await;
-    sqlx::query("UPDATE account_users SET is_platform_admin = TRUE WHERE id = $1")
-        .bind(uuid::Uuid::parse_str(&owner.user_id).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
 
     // 2. Création du magasin.
     let (status, store) = call_json(
@@ -157,22 +192,15 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
     assert_eq!(status, StatusCode::CREATED, "{store}");
     let store_id = store["id"].as_str().unwrap().to_string();
 
-    // 3. Émission (éditeur) puis activation (propriétaire) de la licence.
-    let (status, lic) = call_json(
-        &app,
-        "POST",
-        "/v1/admin/licenses",
-        Some(&owner.token),
-        Some(json!({
-            "store_id": store_id,
-            "plan_code": "pro-2026",
-            "expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339(),
-            "max_devices": 3
-        })),
+    // 3. Une licence préparée puis activée par le propriétaire.
+    let license_id = create_test_license(
+        &pool,
+        &store_id,
+        "pro-2026",
+        Some(chrono::Utc::now() + chrono::Duration::days(30)),
+        Some(3),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "{lic}");
-    assert_eq!(lic["status"], "pending");
 
     let (status, activated) = call_json(
         &app,
@@ -384,30 +412,28 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
     let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(push_body(uuid::Uuid::new_v4(), 7, json!({ "x": 1 }), 3))).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "appareil révoqué : {res}");
 
-    // 15. Suspension de licence par l'éditeur → push refusé ; réactivation → opérationnel.
+    // 15. Suspension de licence → push refusé ; réactivation → opérationnel.
     let (_, lic_list) = call_json(&app, "GET", &format!("/v1/licenses/status?store_id={store_id}"), Some(&owner.token), None).await;
     assert_eq!(lic_list["status"], "active", "{lic_list}");
-    // Récupération de l'id de licence via l'audit console (ou ré-émission d'une requête SQL directe).
-    let license_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM store_licenses WHERE store_id = $1 ORDER BY created_at DESC LIMIT 1")
-        .bind(uuid::Uuid::parse_str(&store_id).unwrap())
-        .fetch_one(&pool).await.unwrap();
-    let (status, _) = call_json(&app, "POST", &format!("/v1/admin/licenses/{license_id}/suspend"), Some(&owner.token), Some(json!({ "reason": "test" }))).await;
-    assert_eq!(status, StatusCode::OK);
+    sqlx::query("UPDATE store_licenses SET status = 'suspended' WHERE id = $1")
+        .bind(license_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_body_owner(uuid::Uuid::new_v4(), 8, json!({ "x": 2 }), 1))).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "licence suspendue → sync refusée : {res}");
-    let (status, _) = call_json(&app, "POST", &format!("/v1/admin/licenses/{license_id}/reactivate"), Some(&owner.token), None).await;
-    assert_eq!(status, StatusCode::OK);
+    sqlx::query("UPDATE store_licenses SET status = 'active' WHERE id = $1")
+        .bind(license_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_body_owner(uuid::Uuid::new_v4(), 9, json!({ "x": 3 }), 1))).await;
     assert_eq!(status, StatusCode::OK, "licence réactivée → sync OK : {res}");
 
-    // 16. Console éditeur : chaque accès est journalisé dans l'audit central.
-    let (status, stores_list) = call_json(&app, "GET", "/v1/admin/stores", Some(&owner.token), None).await;
-    assert_eq!(status, StatusCode::OK, "{stores_list}");
-    let (status, audit) = call_json(&app, "GET", "/v1/admin/audit?limit=50", Some(&owner.token), None).await;
+    // 16. L'audit du magasin reste disponible pour ses membres autorisés.
+    let (status, audit) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/audit"), Some(&owner.token), None).await;
     assert_eq!(status, StatusCode::OK);
-    let actions: Vec<&str> = audit.as_array().unwrap().iter().filter_map(|e| e["action"].as_str()).collect();
-    assert!(actions.contains(&"admin.license.suspended"), "suspension journalisée : {actions:?}");
-    assert!(actions.contains(&"admin.console.list_stores"), "accès console journalisé");
+    assert!(audit.is_array());
 
     pool.close().await;
 }
@@ -421,6 +447,18 @@ async fn migrations_rejouables() {
         return;
     };
     varotra_server::MIGRATOR.run(&pool).await.expect("rejeu des migrations");
+    let has_platform_admin_column: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.columns \
+         WHERE table_schema = current_schema() AND table_name = 'account_users' \
+         AND column_name = 'is_platform_admin')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !has_platform_admin_column,
+        "le rôle admin plateforme doit être supprimé"
+    );
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' \
          AND table_name IN ('audit_log','sync_events','sync_entity_state','device_cursors','sync_conflicts',\
@@ -444,13 +482,8 @@ async fn multi_caisses_et_consolidation() {
         return;
     };
 
-    // 1. Propriétaire éditeur + magasin + licence pro-2026 (3 caisses max).
+    // 1. Propriétaire + magasin + licence pro-2026 (3 caisses max).
     let owner = register(&app, &unique("proprio")).await;
-    sqlx::query("UPDATE account_users SET is_platform_admin = TRUE WHERE id = $1")
-        .bind(uuid::Uuid::parse_str(&owner.user_id).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
     let (status, store) = call_json(
         &app,
         "POST",
@@ -461,19 +494,14 @@ async fn multi_caisses_et_consolidation() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{store}");
     let store_id = store["id"].as_str().unwrap().to_string();
-    let (status, _) = call_json(
-        &app,
-        "POST",
-        "/v1/admin/licenses",
-        Some(&owner.token),
-        Some(json!({
-            "store_id": store_id, "plan_code": "pro-2026",
-            "expires_at": (chrono::Utc::now() + chrono::Duration::days(60)).to_rfc3339(),
-            "max_devices": 5
-        })),
+    create_test_license(
+        &pool,
+        &store_id,
+        "pro-2026",
+        Some(chrono::Utc::now() + chrono::Duration::days(60)),
+        Some(5),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED);
     let (status, _) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token), Some(json!({ "store_id": store_id }))).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -732,20 +760,18 @@ async fn portail_fournisseur_cycle_complet() {
 
     // 1. Propriétaire + magasin + licence active.
     let owner = register(&app, &unique("proprio")).await;
-    sqlx::query("UPDATE account_users SET is_platform_admin = TRUE WHERE id = $1")
-        .bind(uuid::Uuid::parse_str(&owner.user_id).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
     let (status, store) = call_json(&app, "POST", "/v1/stores", Some(&owner.token),
         Some(json!({ "name": "Magasin Fournisseur", "city": "Antsirabe" }))).await;
     assert_eq!(status, StatusCode::CREATED, "{store}");
     let store_id = store["id"].as_str().unwrap().to_string();
-    let (status, _) = call_json(&app, "POST", "/v1/admin/licenses", Some(&owner.token),
-        Some(json!({ "store_id": store_id, "plan_code": "pro-2026",
-            "expires_at": (chrono::Utc::now() + chrono::Duration::days(60)).to_rfc3339(),
-            "max_devices": 3 }))).await;
-    assert_eq!(status, StatusCode::CREATED);
+    create_test_license(
+        &pool,
+        &store_id,
+        "pro-2026",
+        Some(chrono::Utc::now() + chrono::Duration::days(60)),
+        Some(3),
+    )
+    .await;
     let (status, _) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token), Some(json!({ "store_id": store_id }))).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -957,13 +983,8 @@ async fn phase9_compta_consolidation_cloture_garde() {
         return;
     };
 
-    // 1. Propriétaire (promu plateforme pour l'émission de licence) + magasin actif.
+    // 1. Propriétaire + magasin actif.
     let owner = register(&app, &unique("proprio-compta")).await;
-    sqlx::query("UPDATE account_users SET is_platform_admin = TRUE WHERE id = $1")
-        .bind(uuid::Uuid::parse_str(&owner.user_id).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
     let (status, store) = call_json(
         &app,
         "POST",
@@ -974,20 +995,14 @@ async fn phase9_compta_consolidation_cloture_garde() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{store}");
     let store_id = store["id"].as_str().unwrap().to_string();
-    let (status, lic) = call_json(
-        &app,
-        "POST",
-        "/v1/admin/licenses",
-        Some(&owner.token),
-        Some(json!({
-            "store_id": store_id,
-            "plan_code": "pro-2026",
-            "expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339(),
-            "max_devices": 3
-        })),
+    create_test_license(
+        &pool,
+        &store_id,
+        "pro-2026",
+        Some(chrono::Utc::now() + chrono::Duration::days(30)),
+        Some(3),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "{lic}");
     let (status, activated) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token), Some(json!({ "store_id": store_id }))).await;
     assert_eq!(status, StatusCode::OK, "{activated}");
     let (status, d1) = call_json(
@@ -1190,27 +1205,16 @@ async fn phase13_push_jetons_outbox_conflits() {
 
     // 1. Propriétaire + magasin actif + appareil enrôlé.
     let owner = register(&app, &unique("proprio-push")).await;
-    sqlx::query("UPDATE account_users SET is_platform_admin = TRUE WHERE id = $1")
-        .bind(uuid::Uuid::parse_str(&owner.user_id).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
     let (status, store) = call_json(&app, "POST", "/v1/stores", Some(&owner.token),
         Some(json!({ "name": "Magasin Push", "city": "Antananarivo" }))).await;
     assert_eq!(status, StatusCode::CREATED, "{store}");
     let store_id = store["id"].as_str().unwrap().to_string();
-    let (status, lic) = call_json(&app, "POST", "/v1/admin/licenses", Some(&owner.token),
-        Some(json!({ "store_id": store_id, "plan_code": "lifetime" }))).await;
-    assert_eq!(status, StatusCode::CREATED, "{lic}");
-    assert!(lic["expires_at"].is_null(), "licence à vie sans échéance");
-    assert!(lic["max_devices"].is_null(), "aucun plafond d'appareils pour une licence à vie");
-    let (status, _) = call_json(&app, "POST", "/v1/admin/licenses", Some(&owner.token),
-        Some(json!({ "store_id": store_id, "plan_code": "lifetime" }))).await;
-    assert_eq!(status, StatusCode::CONFLICT, "une seule licence à vie non terminée par magasin");
+    create_test_license(&pool, &store_id, "lifetime", None, None).await;
     let (status, activated) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token),
         Some(json!({ "store_id": store_id }))).await;
     assert_eq!(status, StatusCode::OK, "{activated}");
     assert!(activated["expires_at"].is_null());
+    assert!(activated["max_devices"].is_null(), "aucun plafond d'appareils pour une licence à vie");
     for register_number in 1..=4 {
         let (status, register) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/registers"),
             Some(&owner.token), Some(json!({ "local_id": uuid::Uuid::new_v4().to_string(),

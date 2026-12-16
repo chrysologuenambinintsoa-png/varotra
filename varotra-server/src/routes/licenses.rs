@@ -1,8 +1,8 @@
 //! Endpoints `/v1/licenses` — licences hybrides par magasin (doc §9).
 //! Cycle de vie : `pending → active → (expired | suspended | terminated)`,
 //! période de grâce (`grace_until`) jamais destructrice de données.
-//! Le jeton Ed25519 signé reste émis par la console éditeur (Phase 2
-//! complète) ; ici : consultation et activation côté magasin.
+//! Les jetons Ed25519 sont vérifiés côté client ; ici : consultation,
+//! activation et échange des codes préenregistrés côté magasin.
 
 use axum::extract::State;
 use axum::Json;
@@ -170,7 +170,7 @@ pub async fn license_status(
         .ok_or_else(|| AppError::NotFound("aucune licence pour ce magasin".to_string()))
 }
 
-/// Activation d'une licence `pending` — réservée au propriétaire ou admin.
+/// Activation d'une licence `pending` — réservée au propriétaire ou admin du magasin.
 /// Calcule la période de grâce (`expires_at + VAROTRA_LICENSE_GRACE_DAYS`)
 /// et journalise l'événement dans `license_history`.
 #[utoipa::path(post, path = "/v1/licenses/activate", tag = "licences",
