@@ -12,6 +12,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY varotra-money ./varotra-money
 COPY varotra-core ./varotra-core
 COPY varotra-server ./varotra-server
+COPY src-tauri ./src-tauri
 COPY database ./database
 COPY tools ./tools
 
