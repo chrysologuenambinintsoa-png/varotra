@@ -1168,8 +1168,8 @@ export default {
     },
     devices: {
       title: "Devices and terminals",
-      adminConnectionRequired: "Connect a central administrator account",
-      adminConnectionHint: "Terminal management is available after connecting to the server from the Platform section.",
+      adminConnectionRequired: "Connect the store owner account",
+      adminConnectionHint: "In Platform, sign in with the owner account and link this establishment to the central server.",
       unlinkedStore: "No central establishment linked",
       linkStoreFirst: "Link this establishment to the central server from the Platform section first.",
       add: "Add a terminal",

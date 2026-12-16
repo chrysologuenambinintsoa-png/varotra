@@ -1,8 +1,8 @@
 // Tests de la couche cloud — file de synchronisation idempotente (§10.2, §10.6).
 // Un faux `fetch` simule le serveur : verdicts par événement, coupures réseau.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { CloudClient, CloudError, SyncQueue } from "../services/cloud";
+import { activateDeviceClient, clearDeviceClient, CloudClient, CloudError, SyncQueue, storedCloudClient } from "../services/cloud";
 
 type Handler = (method: string, path: string, body: unknown) => { status: number; json: unknown } | "réseau-kO";
 
@@ -160,6 +160,36 @@ describe("SyncQueue — file hors connexion (§10.6)", () => {
 });
 
 describe("CloudClient — transport et refresh (§17)", () => {
+  it("utilise le compte cloud stocké plutôt que le jeton d'appareil actif", () => {
+    const values = new Map<string, string>([
+      ["varotra.cloud.baseUrl", "https://api.varotra.test"],
+      ["varotra.cloud.tokens", JSON.stringify({
+        accessToken: "owner-access",
+        refreshToken: "owner-refresh",
+        expiresAtEpochSec: 1_900_000_000,
+      })],
+    ]);
+    const storage: Storage = {
+      get length() { return values.size; },
+      clear: () => values.clear(),
+      getItem: (key) => values.get(key) ?? null,
+      key: (index) => Array.from(values.keys())[index] ?? null,
+      removeItem: (key) => { values.delete(key); },
+      setItem: (key, value) => { values.set(key, value); },
+    };
+    vi.stubGlobal("localStorage", storage);
+    activateDeviceClient("https://device-api.varotra.test", "device-secret");
+
+    try {
+      const client = storedCloudClient();
+      expect(client?.baseUrl).toBe("https://api.varotra.test");
+      expect(client?.tokens?.accessToken).toBe("owner-access");
+    } finally {
+      clearDeviceClient();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("appelle fetch avec le contexte global du navigateur", async () => {
     const originalFetch = globalThis.fetch;
     let fetchThis: unknown;

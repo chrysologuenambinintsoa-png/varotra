@@ -336,7 +336,6 @@ export function clearDeviceClient(): void {
 }
 
 export function storedCloudClient(storage?: Storage): CloudClient | null {
-  if (!storage && activeDeviceClient) return activeDeviceClient;
   const target = storage ?? (typeof localStorage === "undefined" ? null : localStorage);
   if (!target) return null;
   const baseUrl = target.getItem(CLOUD_BASE_URL_KEY);

@@ -1193,8 +1193,8 @@ export default {
     },
     devices: {
       title: "Fitaovana sy terminaly",
-      adminConnectionRequired: "Ampifandraiso ny kaontin'ny mpitantana foibe",
-      adminConnectionHint: "Azo tantanana aorian'ny fifandraisana amin'ny serveur ao amin'ny sehatra Platform ny terminaly.",
+      adminConnectionRequired: "Ampifandraiso ny kaontin'ny tompon'ny fivarotana",
+      adminConnectionHint: "Ao amin'ny Platform, midira amin'ny kaontin'ny tompony ary ampifandraiso amin'ny serveur foibe ity toeram-piasana ity.",
       unlinkedStore: "Tsy misy toeram-piasana foibe mifandray",
       linkStoreFirst: "Ampifandraiso amin'ny serveur foibe ao amin'ny sehatra Platform aloha ity toeram-piasana ity.",
       add: "Hanampy terminaly",

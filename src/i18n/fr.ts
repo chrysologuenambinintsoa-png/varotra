@@ -1223,8 +1223,8 @@ export default {
     },
     devices: {
       title: "Appareils et terminaux",
-      adminConnectionRequired: "Connectez un compte administrateur central",
-      adminConnectionHint: "La gestion des terminaux est disponible après connexion au serveur depuis la section Plateforme.",
+      adminConnectionRequired: "Connectez le compte propriétaire du magasin",
+      adminConnectionHint: "Dans Plateforme, connectez le compte propriétaire puis liez cet établissement au serveur central.",
       unlinkedStore: "Aucun établissement central lié",
       linkStoreFirst: "Liez d’abord cet établissement au serveur central depuis la section Plateforme.",
       add: "Ajouter un terminal",
