@@ -70,6 +70,7 @@ export class CloudClient {
   tokens: Tokens | null;
   deviceToken: string | null;
   private fetchImpl: typeof fetch;
+  private refreshPromise: Promise<boolean> | null = null;
   /** Raccourci lisible des endpoints (typés dans cloud-types). */
   readonly api: CloudEndpoints;
 
@@ -224,7 +225,16 @@ export class CloudClient {
     return (await res.json()) as T;
   }
 
-  private async refreshTokens(): Promise<boolean> {
+  private refreshTokens(): Promise<boolean> {
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.performTokenRefresh().finally(() => {
+        this.refreshPromise = null;
+      });
+    }
+    return this.refreshPromise;
+  }
+
+  private async performTokenRefresh(): Promise<boolean> {
     if (!this.tokens) return false;
     const res = await this.fetchImpl(`${this.baseUrl}/v1/auth/refresh`, {
       method: "POST",

@@ -306,6 +306,34 @@ describe("CloudClient — transport et refresh (§17)", () => {
     expect(flaky.tokens?.accessToken).toBe("a2");
   });
 
+  it("partage un seul refresh lorsque plusieurs appels échouent simultanément", async () => {
+    let refreshes = 0;
+    const client = new CloudClient("http://serveur.test", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace("http://serveur.test", "");
+      if (path === "/v1/auth/refresh") {
+        refreshes += 1;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return new Response(JSON.stringify({
+          access_token: "access-renewed",
+          refresh_token: "refresh-renewed",
+          token_type: "Bearer",
+          expires_in: 900,
+        }), { status: 200 });
+      }
+      const auth = (init?.headers as Record<string, string>)?.Authorization;
+      if (auth === "Bearer access-expired") {
+        return new Response(JSON.stringify({ error: "jeton invalide ou expiré" }), { status: 401 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as typeof fetch);
+    client.tokens = { accessToken: "access-expired", refreshToken: "refresh-old", expiresAtEpochSec: 0 };
+
+    await Promise.all([client.api.listStores(), client.api.listStores()]);
+
+    expect(refreshes).toBe(1);
+    expect(client.tokens?.accessToken).toBe("access-renewed");
+  });
+
   it("erreurs serveur → CloudError avec message du contrat", async () => {
     const client = fakeClient(() => ({ status: 403, json: { error: "permission « platform.invite » requise (rôle cashier)" } }));
     let caught: CloudError | null = null;

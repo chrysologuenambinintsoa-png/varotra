@@ -22,7 +22,7 @@ let sharedClient: CloudClient | null = null;
 
 function connectedClient(): CloudClient | null {
   if (sharedClient && sharedClient.tokens) return sharedClient;
-  sharedClient = storedCloudClient();
+  sharedClient = typeof localStorage === "undefined" ? null : storedCloudClient(localStorage);
   return sharedClient;
 }
 
