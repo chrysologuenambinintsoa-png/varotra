@@ -5221,6 +5221,28 @@ table.data tbody tr:nth-child(even) { background: var(--surface-2); }
 .license-reference-disclosure .license-file-formats {
   margin-bottom: 0;
 }
+.license-renewal-intro {
+  margin: 0 0 16px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.license-renewal-activation {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.license-renewal-activation h4 {
+  margin: 0 0 5px;
+  color: var(--text);
+  font-size: 14px;
+}
+.license-renewal-activation > p:not(.license-file-formats) {
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.license-renewal-activation .license-module-key { min-height: 46px; }
+.license-renewal-activation .license-file-formats { margin-bottom: 0; }
 
 @media (max-width: 1000px) {
   .license-reference-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
