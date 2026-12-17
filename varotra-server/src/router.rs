@@ -237,6 +237,7 @@ pub fn build_router(state: AppState) -> Router {
         // Licences
         .route("/licenses/redeem", post(licenses::redeem_license_code))
         .route("/licenses/status", get(licenses::license_status))
+        .route("/licenses/claim", post(licenses::claim_license))
         .route("/licenses/activate", post(licenses::activate_license));
 
     let router = Router::new()

@@ -25,9 +25,36 @@ $privateKey = Join-Path $keyDir 'varotra-private.b64'
 cargo run -p varotra-license-generator -- generate `
   --key "$privateKey" `
   --licensee "Épicerie XYZ" --type term --days 365 `
-  --edition Standard [--install-id <id>] `
+  --edition Standard [--install-id <id>] [--cloud-plan standard-2026] `
   --output license.lic --format file
 ```
+
+`--cloud-plan` est facultatif. Sans ce paramètre, la licence active VAROTRA
+localement seulement. Les jetons émis avant l'ajout de ce champ restent locaux :
+ils ne sont jamais convertis automatiquement en forfait cloud. Les nouveaux
+jetons cloud acceptent `standard-2026`, `pro-2026`, `multi-2026` ou `lifetime`.
+N'associez pas `--cloud-plan` à `--install-id` : un forfait appartient au compte
+propriétaire et ne doit pas être lié à un seul appareil.
+
+Pour un client qui conserve un ancien jeton local, émettez un jeton cloud
+distinct (sans remplacer sa licence locale) :
+
+```powershell
+cargo run -p varotra-license-generator -- generate `
+  --key "$privateKey" `
+  --licensee "Épicerie XYZ" --type term --days 365 `
+  --edition Standard --cloud-plan pro-2026 `
+  --output cloud-license.lic --format file
+```
+
+Après activation locale et configuration du magasin, connectez le compte
+propriétaire dans Plateforme → Établissements. Pour un magasin sans licence
+cloud, choisissez « Activer la licence cloud sur cet établissement ». Un jeton
+cloud distinct peut être collé dans le champ prévu ; un jeton cloud déjà activé
+localement est utilisé automatiquement. Le serveur vérifie la signature,
+l'échéance et le forfait, puis l'associe au compte et au magasin. Le jeton ne
+peut pas être réclamé par un autre compte. L'opération peut être répétée par le
+même compte sans créer un second droit pour le même magasin.
 
 La commande `keygen` ne doit être exécutée qu'une seule fois pour une nouvelle paire.
 Pour une rotation, choisissez un nouveau dossier et mettez à jour la clé publique

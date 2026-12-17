@@ -618,6 +618,14 @@ pub fn license_activate(state: State<AppState>, token_payload: String) -> R<serd
 }
 
 #[tauri::command]
+pub fn license_cloud_entitlement_token(state: State<AppState>) -> R<Option<String>> {
+    let guard = conn(&state)?;
+    let c = guard.as_ref().unwrap();
+    varotra_core::licensing::cloud_entitlement_token(c, &state.install())
+        .map_err(crate::state::err)
+}
+
+#[tauri::command]
 pub fn license_history(state: State<AppState>) -> R<serde_json::Value> {
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();

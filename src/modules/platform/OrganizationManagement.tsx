@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Icons } from "@/components/icons";
 import { Badge, ConfirmDialog, EmptyState, Field, Modal, Spinner, TableSkeleton, toastError, toastSuccess, toastWarning } from "@/components/ui";
 import { Select } from "@/components/Select";
-import type { CloudClient } from "@/services/cloud";
+import { CloudError, type CloudClient } from "@/services/cloud";
+import { api } from "@/services/api";
+import { useApp } from "@/stores/app";
 import type {
   CreateStoreBody,
   DeviceDto,
@@ -35,11 +37,13 @@ const emptyStore = (): CreateStoreBody => ({
 
 export function OrganizationManagement(props: { client: CloudClient }) {
   const { t } = useTranslation();
+  const localLicense = useApp((state) => state.bootStatus?.licenseStatus ?? null);
   const [stores, setStores] = useState<StoreDto[] | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [data, setData] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const selectedLoadId = useRef(0);
   const [storeForm, setStoreForm] = useState<CreateStoreBody | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteContact, setInviteContact] = useState("");
@@ -52,6 +56,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
     | null
   >(null);
   const [busy, setBusy] = useState(false);
+  const [cloudLicenseToken, setCloudLicenseToken] = useState("");
 
   const activeStoreCount = useMemo(
     () => stores?.filter((store) => store.status === "active" && store.role_code === "owner").length ?? 0,
@@ -72,26 +77,36 @@ export function OrganizationManagement(props: { client: CloudClient }) {
   }, [props.client]);
 
   const loadSelected = useCallback(async (storeId = selectedId) => {
+    const loadId = ++selectedLoadId.current;
     if (!storeId) {
       setData(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
       const [license, devices, registers, members, invitations] = await Promise.all([
-        props.client.api.licenseStatus(storeId),
+        props.client.api.licenseStatus(storeId).catch((error: unknown) => {
+          if (error instanceof CloudError
+            && (error.status === 404 || error.message === "aucune licence pour ce magasin")) {
+            return { status: "none" } satisfies LicenseStatusDto;
+          }
+          throw error;
+        }),
         props.client.api.listDevices(storeId),
         props.client.api.listRegisters(storeId),
         props.client.api.listMembers(storeId),
         props.client.api.listInvitations(storeId),
       ]);
+      if (loadId !== selectedLoadId.current) return;
       setData({ license, devices, registers, members, invitations });
     } catch (e) {
+      if (loadId !== selectedLoadId.current) return;
       setData(null);
       setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (loadId === selectedLoadId.current) setLoading(false);
     }
   }, [props.client, selectedId]);
 
@@ -139,6 +154,25 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       setInviteOpen(false);
       setInviteContact("");
       await loadSelected();
+    } catch (e) {
+      toastError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const claimCloudLicense = async () => {
+    if (!selectedId) return;
+    setBusy(true);
+    try {
+      const token = cloudLicenseToken.trim() || await api.licenseCloudEntitlementToken();
+      if (!token) {
+        throw new Error(t("organization.cloudLicenseTokenRequired"));
+      }
+      await props.client.api.claimLicense({ store_id: selectedId, token });
+      setCloudLicenseToken("");
+      await loadSelected();
+      toastSuccess(t("organization.cloudLicenseActivated"));
     } catch (e) {
       toastError((e as Error).message);
     } finally {
@@ -240,7 +274,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
           </Field>
           {selectedStore && <Badge tone={selectedStore.status === "active" ? "green" : "gray"}>{selectedStore.status}</Badge>}
         </div>
-        {error && <div className="license-error mt-1" role="alert">{error}</div>}
+        {error && <div className="license-error platform-organization-error mt-1" role="alert">{error}</div>}
         {!stores && !error && <Spinner label={t("common.loading")} />}
         {stores?.length === 0 && <EmptyState icon="store" title={t("organization.noStores")} />}
       </div>
@@ -259,6 +293,24 @@ export function OrganizationManagement(props: { client: CloudClient }) {
                 <span>{t(`platform.licenseStates.${data.license.status}`, { defaultValue: data.license.status })}</span>
               </div>
             </div>
+            {data.license.status === "none" && selectedStore?.role_code === "owner" && (
+              <div className="mt-1">
+                {!(localLicense?.state === "valid" && localLicense.cloudPlan) && (
+                  <Field label={t("organization.cloudLicenseTokenLabel")} className="full">
+                    <textarea
+                      className="textarea mono"
+                      value={cloudLicenseToken}
+                      onChange={(event) => setCloudLicenseToken(event.target.value)}
+                      placeholder={t("organization.cloudLicenseTokenPlaceholder")}
+                    />
+                    <small className="muted">{t("organization.cloudLicenseTokenHint")}</small>
+                  </Field>
+                )}
+                <button className="btn primary mt-1" disabled={busy} onClick={() => void claimCloudLicense()}>
+                  {busy ? t("common.loading") : t("organization.activateCloudLicense")}
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid-2">

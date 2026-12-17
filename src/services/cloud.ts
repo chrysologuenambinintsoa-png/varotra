@@ -102,6 +102,7 @@ export class CloudClient {
       createStore: (body) => this.request("POST", "/stores", { body }),
       listStores: () => this.request("GET", "/stores"),
       licenseStatus: (storeId) => this.request("GET", `/licenses/status?store_id=${storeId}`),
+      claimLicense: (body) => this.request("POST", "/licenses/claim", { body }),
       activateLicense: (storeId) => this.request("POST", "/licenses/activate", { body: { store_id: storeId } }),
       createInvitation: (storeId, body) => this.request("POST", `/stores/${storeId}/invitations`, { body }),
       listInvitations: (storeId) => this.request("GET", `/stores/${storeId}/invitations`),

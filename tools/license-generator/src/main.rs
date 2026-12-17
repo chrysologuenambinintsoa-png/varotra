@@ -7,6 +7,7 @@
 //!
 //!   generate --key <private.b64> --licensee "<nom>" --type perpetual|term|demo
 //!            [--days N] [--edition Standard|Pro] [--install-id <id>]
+//!            [--cloud-plan standard-2026|pro-2026|multi-2026|lifetime]
 //!            --output <fichier> [--format token|file]
 //!       token : jeton b64.payload.b64 (à coller dans l'application)
 //!       file  : fichier .lic JSON {"payloadB64","signature","payload"}
@@ -68,6 +69,8 @@ struct Payload {
     #[serde(skip_serializing_if = "Option::is_none")]
     expires_at: Option<String>,
     features: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloud_plan: Option<String>,
 }
 
 fn args_map() -> std::collections::HashMap<String, String> {
@@ -158,6 +161,7 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
     let edition = args.get("edition").cloned().unwrap_or_else(|| "Standard".into());
     let days: Option<i64> = args.get("days").and_then(|d| d.parse().ok());
     let install_id = args.get("install-id").filter(|s| !s.is_empty()).cloned();
+    let cloud_plan = args.get("cloud-plan").filter(|plan| !plan.is_empty()).cloned();
     let output = args.get("output").cloned().unwrap_or_else(|| "license.lic".into());
     let format = args.get("format").cloned().unwrap_or_else(|| "file".into());
     if !["file", "token", "activation"].contains(&format.as_str()) {
@@ -166,6 +170,14 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
 
     if ltype != "perpetual" && days.is_none() {
         return Err("les licences term et demo exigent --days".into());
+    }
+    if let Some(plan) = &cloud_plan {
+        if !["standard-2026", "pro-2026", "multi-2026", "lifetime"].contains(&plan.as_str()) {
+            return Err("--cloud-plan : standard-2026 | pro-2026 | multi-2026 | lifetime".into());
+        }
+        if install_id.is_some() {
+            return Err("--cloud-plan ne peut pas être combiné avec --install-id".into());
+        }
     }
 
     let signing = read_key_file(key_path)?;
@@ -181,6 +193,7 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
         issued_at: now.format("%Y-%m-%d").to_string(),
         expires_at,
         features: vec!["pos".into(), "inventory".into(), "accounting".into(), "reports".into()],
+        cloud_plan,
     };
     let payload_bytes = serde_json::to_vec_pretty(&payload).map_err(|e| format!("payload : {e}"))?;
     let signature = signing.sign(&payload_bytes);

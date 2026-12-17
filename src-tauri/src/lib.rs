@@ -101,6 +101,7 @@ pub fn run() {
             commands_core::sync_stats,
             commands_core::license_status,
             commands_core::license_activate,
+            commands_core::license_cloud_entitlement_token,
             commands_core::license_history,
             commands_core::license_deactivate,
             commands_core::settings_get,

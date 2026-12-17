@@ -297,6 +297,7 @@ fn test_license_activation_with_real_key() {
         issued_at: "2026-01-01".into(),
         expires_at: None,
         features: vec!["pos".into()],
+        cloud_plan: Some("standard-2026".into()),
     };
     let payload_bytes = serde_json::to_vec(&payload).unwrap();
     let sig = sk.sign(&payload_bytes);
@@ -315,6 +316,34 @@ fn test_license_activation_with_real_key() {
     .expect("licence valide activée");
     assert_eq!(status.state, "valid");
     assert_eq!(status.licensee.as_deref(), Some("Épicerie Test SARL"));
+    assert_eq!(
+        varotra_core::licensing::cloud_entitlement_token(&conn, "install-test-1").unwrap(),
+        Some(token.clone())
+    );
+
+    let legacy_payload = varotra_core::licensing::LicensePayload {
+        cloud_plan: None,
+        ..payload.clone()
+    };
+    let legacy_bytes = serde_json::to_vec(&legacy_payload).unwrap();
+    let legacy_signature = sk.sign(&legacy_bytes);
+    let legacy_token = format!(
+        "{}.{}",
+        base64::engine::general_purpose::STANDARD.encode(&legacy_bytes),
+        base64::engine::general_purpose::STANDARD.encode(legacy_signature.to_bytes())
+    );
+    varotra_core::licensing::activate(
+        &conn,
+        &varotra_core::licensing::ActivateInput {
+            token: legacy_token,
+        },
+        "install-test-1",
+    )
+    .expect("ancienne licence locale valide activée");
+    assert_eq!(
+        varotra_core::licensing::cloud_entitlement_token(&conn, "install-test-1").unwrap(),
+        None
+    );
 
     let unsupported_payload = varotra_core::licensing::LicensePayload {
         product: "AUTRE".into(),

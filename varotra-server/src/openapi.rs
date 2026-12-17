@@ -50,6 +50,7 @@ impl Modify for SecuritySchemes {
         stores::get_store,
         licenses::license_status,
         licenses::activate_license,
+        licenses::claim_license,
         licenses::redeem_license_code,
         invitations::create_invitation,
         invitations::list_invitations,

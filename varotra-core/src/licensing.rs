@@ -9,8 +9,9 @@ use crate::errors::{CoreError, CoreResult};
 use crate::util;
 use base64::Engine;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +27,8 @@ pub struct LicensePayload {
     pub expires_at: Option<String>,
     #[serde(default)]
     pub features: Vec<String>,
+    #[serde(default)]
+    pub cloud_plan: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -39,6 +42,7 @@ pub struct LicenseStatus {
     pub expires_at: Option<String>,
     pub features: Vec<String>,
     pub install_id: String,
+    pub cloud_plan: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,6 +80,26 @@ pub fn verify_token(pub_key: &VerifyingKey, token: &str) -> CoreResult<LicensePa
         return Err(CoreError::License("jeton non destiné à VAROTRA".into()));
     }
     Ok(payload)
+}
+
+pub fn verify_issued_token(token: &str) -> CoreResult<LicensePayload> {
+    verify_token(&embedded_key(), token)
+}
+
+pub fn token_fingerprint(token: &str) -> CoreResult<String> {
+    let (payload_b64, signature_b64) = token
+        .split_once('.')
+        .ok_or_else(|| CoreError::License("format de jeton invalide".into()))?;
+    let payload = b64()
+        .decode(payload_b64.trim())
+        .map_err(|_| CoreError::License("payload illisible (base64)".into()))?;
+    let signature = b64()
+        .decode(signature_b64.trim())
+        .map_err(|_| CoreError::License("signature illisible (base64)".into()))?;
+    let mut digest = Sha256::new();
+    digest.update(payload);
+    digest.update(signature);
+    Ok(hex::encode(digest.finalize()))
 }
 
 /// Vérifie la validité temporelle et l'encrage d'installation d'un payload.
@@ -243,6 +267,7 @@ pub fn get_status(conn: &Connection, install_id: &str) -> CoreResult<LicenseStat
                 expires_at,
                 features: payload.features,
                 install_id: install_id.to_string(),
+                cloud_plan: payload.cloud_plan,
             })
         }
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(LicenseStatus {
@@ -254,9 +279,33 @@ pub fn get_status(conn: &Connection, install_id: &str) -> CoreResult<LicenseStat
             expires_at: None,
             features: vec![],
             install_id: install_id.to_string(),
+            cloud_plan: None,
         }),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Returns the currently activated token only when it carries signed cloud
+/// entitlement data. Legacy local-only licenses never leave the device.
+pub fn cloud_entitlement_token(conn: &Connection, install_id: &str) -> CoreResult<Option<String>> {
+    let row: Option<(String, String)> = conn
+        .query_row(
+            "SELECT token, payload_json FROM licenses WHERE status='active' ORDER BY activated_at DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((token, payload_json)) = row else {
+        return Ok(None);
+    };
+    let payload: LicensePayload =
+        serde_json::from_str(&payload_json).map_err(crate::models::map_serde_err)?;
+    if payload.cloud_plan.is_none() {
+        return Ok(None);
+    }
+    validate_payload(&payload, install_id)?;
+    verify_issued_token(&token)?;
+    Ok(Some(token))
 }
 
 pub fn history(conn: &Connection) -> CoreResult<Vec<ActivationRow>> {
@@ -315,15 +364,35 @@ mod tests {
             issued_at: "2026-01-01".into(),
             expires_at: Some("2099-12-31".into()),
             features: vec!["pos".into()],
+            cloud_plan: None,
         }
     }
 
     #[test]
     fn test_valid_token_roundtrip() {
         let sk = SigningKey::generate(&mut OsRng);
-        let token = sign_token(&sk, &sample_payload());
+        let mut payload = sample_payload();
+        payload.cloud_plan = Some("standard-2026".into());
+        let token = sign_token(&sk, &payload);
         let payload = verify_token(&sk.verifying_key(), &token).expect("doit être valide");
         assert_eq!(payload.licensee, "Épicerie Test");
+        assert_eq!(payload.cloud_plan.as_deref(), Some("standard-2026"));
+    }
+
+    #[test]
+    fn legacy_license_payload_without_cloud_plan_remains_local_only() {
+        let payload = br#"{"product":"VAROTRA","edition":"Standard","licenseType":"term","licensee":"Test","issuedAt":"2026-01-01","features":["pos"]}"#;
+        let decoded: LicensePayload = serde_json::from_slice(payload).unwrap();
+        assert_eq!(decoded.cloud_plan, None);
+    }
+
+    #[test]
+    fn token_fingerprint_uses_signed_bytes_not_base64_formatting() {
+        let token = "YWJj.ZGVm";
+        assert_eq!(
+            token_fingerprint(token).unwrap(),
+            token_fingerprint(" YWJj . ZGVm ").unwrap()
+        );
     }
 
     #[test]

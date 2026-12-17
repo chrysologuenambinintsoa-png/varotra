@@ -314,6 +314,17 @@ describe("CloudClient — transport et refresh (§17)", () => {
     expect(requestedPath).toBe(`/v1/stores/${STORE}/offline-copy/pull?since=42&limit=500`);
   });
 
+  it("claimLicense transmits the selected store and signed token", async () => {
+    let requestBody: unknown;
+    const client = new CloudClient("http://serveur.test", (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestBody = JSON.parse(String(init?.body)) as unknown;
+      return new Response(JSON.stringify({ status: "active", plan_code: "pro-2026" }), { status: 200 });
+    }) as typeof fetch);
+
+    await client.api.claimLicense({ store_id: STORE, token: "signed.payload" });
+    expect(requestBody).toEqual({ store_id: STORE, token: "signed.payload" });
+  });
+
   it("rejeu automatique après refresh du jeton expiré", async () => {
     let refreshes = 0;
     // Simulation : jeton « expiré » (le fetch renvoie 401) puis succès après refresh.

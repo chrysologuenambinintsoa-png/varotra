@@ -75,6 +75,11 @@ export interface LicenseStatusDto {
   max_stores?: number | null;
 }
 
+export interface ClaimLicenseBody {
+  store_id: string;
+  token: string;
+}
+
 export interface CreateInvitationBody {
   email_or_phone: string;
   role_code: string;
@@ -376,6 +381,7 @@ export interface CloudEndpoints {
   createStore(body: CreateStoreBody): Promise<StoreDto>;
   listStores(): Promise<StoreDto[]>;
   licenseStatus(storeId: string): Promise<LicenseStatusDto>;
+  claimLicense(body: ClaimLicenseBody): Promise<LicenseStatusDto>;
   activateLicense(storeId: string): Promise<LicenseStatusDto>;
   createInvitation(storeId: string, body: CreateInvitationBody): Promise<InvitationCreatedDto>;
   listInvitations(storeId: string): Promise<InvitationDto[]>;

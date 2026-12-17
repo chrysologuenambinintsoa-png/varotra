@@ -5428,6 +5428,7 @@ dependencies = [
  "utoipa",
  "utoipa-swagger-ui",
  "uuid",
+ "varotra-core",
 ]
 
 [[package]]

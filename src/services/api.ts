@@ -246,6 +246,7 @@ export const api = {
   // licence
   licenseStatus: () => invoke<LicenseStatus>("license_status"),
   licenseActivate: (tokenPayload: string) => invoke<LicenseStatus>("license_activate", { tokenPayload }),
+  licenseCloudEntitlementToken: () => invoke<string | null>("license_cloud_entitlement_token"),
   licenseHistory: () => invoke<Array<{ id: string; event: string; detail: string | null; occurredAt: string }>>("license_history"),
   licenseDeactivate: (token: string) => invoke<void>("license_deactivate", { token }),
 
@@ -425,6 +426,7 @@ export interface LicenseStatus {
   expiresAt: string | null;
   features: string[];
   installId: string;
+  cloudPlan: string | null;
 }
 
 export interface CurrencyRow { id: string; code: string; name: string; symbol: string; decimals: number; isMain: boolean; rateToMainScaled: number; isActive: boolean; }
