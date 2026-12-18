@@ -397,6 +397,8 @@ function PosSection() {
         </div>
       </div>
 
+      <InvoiceSettingsPanel />
+
       <div className="card">
         <div className="card-head">
           <h3>{t("settings.pos.payments")}</h3>
@@ -454,6 +456,315 @@ function PosSection() {
       )}
     </>
   );
+}
+
+interface InvoicePreferences {
+  title: string;
+  format: string;
+  color: string;
+  footer: string;
+  showLogo: boolean;
+  showStoreContact: boolean;
+  showLegalInfo: boolean;
+  showCustomer: boolean;
+  showPayment: boolean;
+  showTaxColumn: boolean;
+  showDiscountColumn: boolean;
+}
+
+function invoicePreferences(settings: Record<string, unknown>, storeFooter?: string | null): InvoicePreferences {
+  const color = String(settings["app.invoice.color"] ?? "#0a1f5c");
+  const format = settings["app.invoice.format"] === "a5" ? "a5" : "a4";
+  return {
+    title: String(settings["app.invoice.title"] ?? "FACTURE"),
+    format,
+    color: /^#[\da-f]{6}$/i.test(color) ? color : "#0a1f5c",
+    footer: String(settings["app.invoice.footer"] ?? storeFooter ?? "Merci de votre confiance"),
+    showLogo: settings["app.invoice.show_logo"] !== false,
+    showStoreContact: settings["app.invoice.show_store_contact"] !== false,
+    showLegalInfo: settings["app.invoice.show_legal_info"] !== false,
+    showCustomer: settings["app.invoice.show_customer"] !== false,
+    showPayment: settings["app.invoice.show_payment"] !== false,
+    showTaxColumn: settings["app.invoice.show_tax_column"] !== false,
+    showDiscountColumn: settings["app.invoice.show_discount_column"] !== false,
+  };
+}
+
+function InvoiceSettingsPanel() {
+  const { t } = useTranslation();
+  const app = useApp();
+  const session = useSession();
+  const [preferences, setPreferences] = useState(() => invoicePreferences(app.settings, app.store?.otherLegal));
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setPreferences(invoicePreferences(app.settings, app.store?.otherLegal));
+  }, [app.settings, app.store?.otherLegal]);
+
+  useEffect(() => {
+    let active = true;
+    const path = preferences.showLogo ? app.store?.logoPath : undefined;
+    if (!path) {
+      setLogoPreview(null);
+      return () => { active = false; };
+    }
+    const extension = path.split(".").pop()?.toLowerCase();
+    const mime = extension === "jpg" || extension === "jpeg" ? "image/jpeg" : `image/${extension ?? "png"}`;
+    api.readFileB64(path)
+      .then((base64) => { if (active) setLogoPreview(`data:${mime};base64,${base64}`); })
+      .catch((error: unknown) => { if (active) toastError((error as Error).message); });
+    return () => { active = false; };
+  }, [app.store?.logoPath, preferences.showLogo]);
+
+  const update = <K extends keyof InvoicePreferences>(key: K, value: InvoicePreferences[K]) => {
+    setPreferences((current) => ({ ...current, [key]: value }));
+  };
+  const save = async () => {
+    if (!session.token) return;
+    setSaving(true);
+    try {
+      await app.saveSettings(session.token, {
+        "app.invoice.title": preferences.title.trim() || "FACTURE",
+        "app.invoice.format": preferences.format,
+        "app.invoice.color": preferences.color,
+        "app.invoice.footer": preferences.footer,
+        "app.invoice.show_logo": preferences.showLogo,
+        "app.invoice.show_store_contact": preferences.showStoreContact,
+        "app.invoice.show_legal_info": preferences.showLegalInfo,
+        "app.invoice.show_customer": preferences.showCustomer,
+        "app.invoice.show_payment": preferences.showPayment,
+        "app.invoice.show_tax_column": preferences.showTaxColumn,
+        "app.invoice.show_discount_column": preferences.showDiscountColumn,
+      });
+      toastSuccess(t("common.savedOk"));
+    } catch (error) {
+      toastError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="invoice-customizer">
+      <header className="invoice-customizer-header">
+        <span className="invoice-customizer-icon"><FontAwesomeIcon icon={Icons.invoice} /></span>
+        <div className="invoice-customizer-heading">
+          <span className="invoice-customizer-eyebrow">{t("settings.pos.invoice")}</span>
+          <h3>{t("settings.pos.invoiceEditorTitle")}</h3>
+          <p>{t("settings.pos.invoiceEditorDescription")}</p>
+        </div>
+        <button className="btn primary invoice-customizer-save" type="button" disabled={saving} onClick={() => void save()}>
+          <FontAwesomeIcon icon={Icons.save} /> {saving ? t("common.saving") : t("common.save")}
+        </button>
+      </header>
+
+      <div className="invoice-customizer-layout">
+        <div className="invoice-customizer-controls">
+          <section className="invoice-editor-group">
+            <header className="invoice-editor-group-heading">
+              <span><FontAwesomeIcon icon={Icons.magic} /></span>
+              <div><h4>{t("settings.pos.invoiceAppearance")}</h4><p>{t("settings.pos.invoiceAppearanceHint")}</p></div>
+            </header>
+            <div className="invoice-editor-fields">
+              <label className="invoice-editor-field invoice-editor-field-wide">
+                <span>{t("settings.pos.invoiceTitle")}</span>
+                <input maxLength={40} className="input" value={preferences.title} onChange={(event) => update("title", event.target.value)} />
+              </label>
+              <label className="invoice-editor-field">
+                <span>{t("settings.pos.invoiceFormat")}</span>
+                <Select className="select" value={preferences.format} onChange={(event) => update("format", event.target.value)}>
+                  <option value="a4">A4</option>
+                  <option value="a5">A5</option>
+                </Select>
+              </label>
+              <div className="invoice-editor-field invoice-color-field">
+                <span>{t("settings.pos.invoiceColor")}</span>
+                <div className="invoice-color-control">
+                  <input type="color" aria-label={t("settings.pos.invoiceColor")} value={preferences.color} onChange={(event) => update("color", event.target.value)} />
+                  <code>{preferences.color.toUpperCase()}</code>
+                </div>
+                <div className="invoice-color-presets" aria-label={t("settings.pos.invoiceColor")}>
+                  {["#0A1F5C", "#0D8174", "#6846C7", "#344054"].map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className={`invoice-color-preset${preferences.color.toLowerCase() === color.toLowerCase() ? " active" : ""}`}
+                      style={{ backgroundColor: color }}
+                      aria-label={color}
+                      aria-pressed={preferences.color.toLowerCase() === color.toLowerCase()}
+                      onClick={() => update("color", color.toLowerCase())}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="invoice-editor-group">
+            <header className="invoice-editor-group-heading">
+              <span><FontAwesomeIcon icon={Icons.eye} /></span>
+              <div><h4>{t("settings.pos.invoiceContent")}</h4><p>{t("settings.pos.invoiceContentHint")}</p></div>
+            </header>
+            <div className="invoice-editor-toggles">
+              {([
+                ["showLogo", "invoiceShowLogo"],
+                ["showStoreContact", "invoiceShowStoreContact"],
+                ["showLegalInfo", "invoiceShowLegalInfo"],
+                ["showCustomer", "invoiceShowCustomer"],
+                ["showPayment", "invoiceShowPayment"],
+                ["showTaxColumn", "invoiceShowTaxColumn"],
+                ["showDiscountColumn", "invoiceShowDiscountColumn"],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="invoice-editor-toggle">
+                  <span className="invoice-editor-toggle-copy">{t(`settings.pos.${label}`)}</span>
+                  <span className="switch">
+                    <input type="checkbox" checked={preferences[key]} onChange={(event) => update(key, event.target.checked)} />
+                    <span className="track" />
+                  </span>
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section className="invoice-editor-group">
+            <header className="invoice-editor-group-heading">
+              <span><FontAwesomeIcon icon={Icons.note} /></span>
+              <div><h4>{t("settings.pos.invoiceFooter")}</h4><p>{t("settings.pos.invoiceFooterHint")}</p></div>
+            </header>
+            <textarea
+              className="textarea invoice-editor-footer"
+              rows={3}
+              value={preferences.footer}
+              onChange={(event) => update("footer", event.target.value)}
+              placeholder={t("settings.pos.invoiceFooterPlaceholder")}
+            />
+          </section>
+        </div>
+
+        <InvoicePreview preferences={preferences} store={app.store} logo={logoPreview} />
+      </div>
+    </section>
+  );
+}
+
+function InvoicePreview(props: { preferences: InvoicePreferences; store: StoreInfo | null; logo: string | null }) {
+  const { t } = useTranslation();
+  const app = useApp();
+  const { preferences, store, logo } = props;
+  const money = (amount: number) => formatMoney(amount, {
+    symbol: app.mainCurrency?.symbol ?? "Ar",
+    decimals: app.mainCurrency?.decimals ?? 0,
+  });
+  const accent = preferences.color;
+  const accentText = invoicePreviewContrast(accent);
+  const contactLines = [store?.address, store?.city, store?.phone, store?.email].filter(Boolean);
+  const legalLines = [
+    store?.nif ? `NIF : ${store.nif}` : null,
+    store?.stat ? `STAT : ${store.stat}` : null,
+    store?.rcs ? `RCS : ${store.rcs}` : null,
+  ].filter((line): line is string => Boolean(line));
+  const columns = [
+    { key: "name", label: t("settings.pos.invoicePreview.item"), visible: true },
+    { key: "qty", label: t("settings.pos.invoicePreview.quantity"), visible: true },
+    { key: "price", label: t("settings.pos.invoicePreview.unitPrice"), visible: true },
+    { key: "discount", label: t("settings.pos.invoicePreview.discount"), visible: preferences.showDiscountColumn },
+    { key: "tax", label: t("settings.pos.invoicePreview.tax"), visible: preferences.showTaxColumn },
+    { key: "total", label: t("common.total"), visible: true },
+  ].filter((column) => column.visible);
+
+  return (
+    <aside className="invoice-preview-panel">
+      <header className="invoice-preview-heading">
+        <div>
+          <span className="invoice-customizer-eyebrow">{t("settings.pos.invoicePreview.eyebrow")}</span>
+          <h4>{t("settings.pos.invoicePreview.title")}</h4>
+        </div>
+        <span className="invoice-preview-format">{preferences.format.toUpperCase()}</span>
+      </header>
+      <p className="invoice-preview-caption">{t("settings.pos.invoicePreview.caption")}</p>
+      <div className="invoice-preview-scroll">
+        <article className="invoice-preview-page" style={{ "--invoice-accent": accent } as React.CSSProperties}>
+          <div className="invoice-preview-topbar" />
+          <div className="invoice-preview-page-body">
+            <div className="invoice-preview-top">
+              <div className="invoice-preview-store">
+                {preferences.showLogo && (
+                  logo
+                    ? <img className="invoice-preview-logo" src={logo} alt="" />
+                    : <span className="invoice-preview-logo-placeholder">{(store?.name || "V").slice(0, 1).toUpperCase()}</span>
+                )}
+                <div>
+                  <strong>{store?.name || t("settings.pos.invoicePreview.storeFallback")}</strong>
+                  {preferences.showLegalInfo && store?.legalName && <small>{store.legalName}</small>}
+                  {preferences.showStoreContact && contactLines.length > 0 && <small>{contactLines.slice(0, 2).join(" · ")}</small>}
+                  {preferences.showLegalInfo && legalLines.length > 0 && <small>{legalLines.join(" · ")}</small>}
+                </div>
+              </div>
+              <div className="invoice-preview-document-title">
+                <h2 style={{ color: accentText }}>{preferences.title || "FACTURE"}</h2>
+                <strong>{t("settings.pos.invoicePreview.number")}</strong>
+                <small>{t("settings.pos.invoicePreview.date")}</small>
+              </div>
+            </div>
+
+            {preferences.showCustomer && (
+              <div className="invoice-preview-customer">
+                <span className="invoice-preview-customer-rule" />
+                <div>
+                  <small>{t("settings.pos.invoicePreview.billedTo")}</small>
+                  <strong>{t("settings.pos.invoicePreview.customer")}</strong>
+                </div>
+              </div>
+            )}
+
+            <table className="invoice-preview-table">
+              <thead>
+                <tr style={{ backgroundColor: accent, color: accentText }}>
+                  {columns.map((column) => <th key={column.key}>{column.label}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  {columns.map((column) => (
+                    <td key={column.key}>
+                      {column.key === "name" ? t("settings.pos.invoicePreview.itemSample")
+                        : column.key === "qty" ? "2"
+                          : column.key === "price" ? money(26000)
+                            : column.key === "discount" ? money(0)
+                              : column.key === "tax" ? money(0)
+                                : money(52000)}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+
+            <div className="invoice-preview-summary">
+              <div><span>{t("settings.pos.invoicePreview.subtotal")}</span><strong>{money(52000)}</strong></div>
+              <div className="invoice-preview-grand-total" style={{ backgroundColor: accent, color: accentText }}>
+                <span>{t("settings.pos.invoicePreview.totalDue")}</span><strong>{money(52000)}</strong>
+              </div>
+            </div>
+
+            {preferences.showPayment && (
+              <div className="invoice-preview-payment">
+                <small>{t("settings.pos.invoicePreview.payment")}</small>
+                <span>{t("settings.pos.invoicePreview.paymentMethod")}</span>
+              </div>
+            )}
+            {preferences.footer.trim() && <footer className="invoice-preview-footer">{preferences.footer}</footer>}
+          </div>
+        </article>
+      </div>
+    </aside>
+  );
+}
+
+function invoicePreviewContrast(color: string): string {
+  const hex = color.slice(1);
+  const channels = [0, 2, 4].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2] > 0.5 ? "#15212b" : "#ffffff";
 }
 
 function StockSection() {
@@ -1113,7 +1424,6 @@ function MaintenanceSection(props: {
   const session = useSession();
   const [backups, setBackups] = useState<Array<{ path: string; sizeBytes: number; sha256: string; createdAt: string; kind: string; appVersion: string }> | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
-  const [demoOpen, setDemoOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resetTarget, setResetTarget] = useState<"business" | "store" | null>(null);
   const [resetConfirmation, setResetConfirmation] = useState("");
@@ -1196,18 +1506,6 @@ function MaintenanceSection(props: {
         </div>
       </div>
 
-      <div className="card mb-2">
-        <div className="card-head"><h3>{t("wizard.loadDemo")}</h3></div>
-        <div className="card-body">
-          <div className="row wrap">
-            <button className="btn ghost sm" onClick={() => setDemoOpen(true)}>
-              <FontAwesomeIcon icon={Icons.magic} /> {t("wizard.loadDemo")}
-            </button>
-            <span className="tiny muted">{t("wizard.demoNote")}</span>
-          </div>
-        </div>
-      </div>
-
       {session.isAdmin() && (
         <div className="card mb-2">
           <div className="card-head"><h3>{t("settings.maintenance.resetTitle")}</h3></div>
@@ -1237,23 +1535,6 @@ function MaintenanceSection(props: {
           </div>
         </div>
       </div>
-
-      {demoOpen && (
-        <ConfirmDialog
-          title={t("wizard.loadDemo")}
-          message={t("wizard.demoNote")}
-          onConfirm={async () => {
-            if (!session.token) return;
-            try {
-              const res = await api.loadDemoData(session.token) as { products?: number };
-              toastSuccess(t("wizard.storeCreated") + ` (${res.products ?? 0})`);
-              await load();
-            } catch (e) { toastError((e as Error).message); }
-            setDemoOpen(false);
-          }}
-          onCancel={() => setDemoOpen(false)}
-        />
-      )}
 
       {restoreTarget && (
         <ConfirmDialog
@@ -1305,7 +1586,6 @@ function MaintenanceSection(props: {
                     }
                   } catch (e) {
                     toastError((e as Error).message);
-                    if (resetTarget === "store") window.setTimeout(() => window.location.reload(), 1500);
                   } finally {
                     setBusy(false);
                   }

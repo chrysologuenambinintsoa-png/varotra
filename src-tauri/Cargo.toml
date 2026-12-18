@@ -1,7 +1,7 @@
 [package]
 name = "varotra-app"
-version = "1.0.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 description = "VAROTRA — Logiciel professionnel de gestion de magasin et de caisse POS"
 build = "build.rs"
 

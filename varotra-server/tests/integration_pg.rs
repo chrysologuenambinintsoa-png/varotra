@@ -48,7 +48,9 @@ async fn setup() -> Option<(axum::Router, sqlx::PgPool)> {
         return None;
     }
     // Erreurs internes visibles en test (tracing::error! sans subscriber est muet).
-    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::ERROR).try_init();
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::ERROR)
+        .try_init();
     // Base jetable unique par exécution : aucun résidu entre deux runs.
     let admin = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
@@ -61,17 +63,22 @@ async fn setup() -> Option<(axum::Router, sqlx::PgPool)> {
         .await
         .expect("création base de test");
     admin.close().await;
-    let options: sqlx::postgres::PgConnectOptions = url
-        .parse()
-        .expect("VAROTRA_TEST_DATABASE_URL invalide");
+    let options: sqlx::postgres::PgConnectOptions =
+        url.parse().expect("VAROTRA_TEST_DATABASE_URL invalide");
     let options = options.database(&dbname);
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(5)
         .connect_with(options)
         .await
         .expect("connexion test PostgreSQL");
-    varotra_server::MIGRATOR.run(&pool).await.expect("migrations");
-    let state = AppState { pool: pool.clone(), config: Arc::new(test_config()) };
+    varotra_server::MIGRATOR
+        .run(&pool)
+        .await
+        .expect("migrations");
+    let state = AppState {
+        pool: pool.clone(),
+        config: Arc::new(test_config()),
+    };
     Some((build_router(state), pool))
 }
 
@@ -92,7 +99,9 @@ async fn call_json(
         .unwrap();
     let res = app.clone().oneshot(request).await.unwrap();
     let status = res.status();
-    let bytes = axum::body::to_bytes(res.into_body(), 4 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), 4 << 20)
+        .await
+        .unwrap();
     let parsed = if bytes.is_empty() {
         Value::Null
     } else {
@@ -289,8 +298,19 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
     .await;
     assert_eq!(status, StatusCode::OK, "{members}");
     assert_eq!(members.as_array().unwrap().len(), 2);
-    let (status, _) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/audit"), Some(&employee.token), None).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "manager sans platform.audit.view");
+    let (status, _) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/audit"),
+        Some(&employee.token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "manager sans platform.audit.view"
+    );
 
     // 7. Enrôlement de l'appareil de l'employé.
     let (status, d2) = call_json(
@@ -335,31 +355,65 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
             }]
         })
     };
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(push_body(event_id, 1, product_payload.clone(), 1))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(push_body(event_id, 1, product_payload.clone(), 1)),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
     assert_eq!(res["acks"][0]["verdict"], "applied", "{res}");
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(push_body(event_id, 1, product_payload.clone(), 1))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(push_body(event_id, 1, product_payload.clone(), 1)),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(res["acks"][0]["verdict"], "duplicate", "retry idempotent : {res}");
+    assert_eq!(
+        res["acks"][0]["verdict"], "duplicate",
+        "retry idempotent : {res}"
+    );
 
     // 9. Vente append-only : appliquée puis rejouée (nouveau local_seq) → doublon, jamais doublée.
     let sale_payload = json!({ "total": 12000, "items": 1 });
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(json!({
-        "store_id": store_id, "device_id": device_employee,
-        "events": [{ "id": uuid::Uuid::new_v4(), "entity_type": "sale", "entity_id": "sale-1",
-                     "operation": "upsert", "payload": sale_payload.clone(), "local_seq": 2,
-                     "occurred_at": chrono::Utc::now().to_rfc3339() }]
-    }))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(json!({
+            "store_id": store_id, "device_id": device_employee,
+            "events": [{ "id": uuid::Uuid::new_v4(), "entity_type": "sale", "entity_id": "sale-1",
+                         "operation": "upsert", "payload": sale_payload.clone(), "local_seq": 2,
+                         "occurred_at": chrono::Utc::now().to_rfc3339() }]
+        })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
     assert_eq!(res["acks"][0]["verdict"], "applied");
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(json!({
-        "store_id": store_id, "device_id": device_employee,
-        "events": [{ "id": uuid::Uuid::new_v4(), "entity_type": "sale", "entity_id": "sale-1",
-                     "operation": "upsert", "payload": sale_payload.clone(), "local_seq": 3,
-                     "occurred_at": chrono::Utc::now().to_rfc3339() }]
-    }))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(json!({
+            "store_id": store_id, "device_id": device_employee,
+            "events": [{ "id": uuid::Uuid::new_v4(), "entity_type": "sale", "entity_id": "sale-1",
+                         "operation": "upsert", "payload": sale_payload.clone(), "local_seq": 3,
+                         "occurred_at": chrono::Utc::now().to_rfc3339() }]
+        })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    assert_eq!(res["acks"][0]["verdict"], "duplicate", "vente rejouée = doublon, jamais une 2e vente");
+    assert_eq!(
+        res["acks"][0]["verdict"], "duplicate",
+        "vente rejouée = doublon, jamais une 2e vente"
+    );
 
     // 10. Vente modifiée sous le même UUID → rejet (append-only immuable, §10.4).
     let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(json!({
@@ -369,18 +423,55 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
                      "occurred_at": chrono::Utc::now().to_rfc3339() }]
     }))).await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    assert_eq!(res["acks"][0]["verdict"], "rejected", "vente jamais écrasée : {res}");
+    assert_eq!(
+        res["acks"][0]["verdict"], "rejected",
+        "vente jamais écrasée : {res}"
+    );
 
     // 11. Conflit versionné : même version, contenu différent → conflit tracé.
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(push_body(uuid::Uuid::new_v4(), 5, json!({ "name": "Riz 10 kg", "price": 12000 }), 1))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(push_body(
+            uuid::Uuid::new_v4(),
+            5,
+            json!({ "name": "Riz 10 kg", "price": 12000 }),
+            1,
+        )),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    assert_eq!(res["acks"][0]["verdict"], "conflict", "divergence même version : {res}");
-    let (status, conflicts) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/sync/conflicts"), Some(&owner.token), None).await;
+    assert_eq!(
+        res["acks"][0]["verdict"], "conflict",
+        "divergence même version : {res}"
+    );
+    let (status, conflicts) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/sync/conflicts"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{conflicts}");
     assert_eq!(conflicts["count"], 1, "{conflicts}");
 
     // 12. Avance de version (v2) → appliquée ; pull du propriétaire (autre appareil) reçoit le delta.
-    let (_, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(push_body(uuid::Uuid::new_v4(), 6, json!({ "name": "Riz 10 kg premium", "price": 24000 }), 2))).await;
+    let (_, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(push_body(
+            uuid::Uuid::new_v4(),
+            6,
+            json!({ "name": "Riz 10 kg premium", "price": 24000 }),
+            2,
+        )),
+    )
+    .await;
     assert_eq!(res["acks"][0]["verdict"], "applied", "{res}");
     let (status, pull) = call_json(
         &app,
@@ -388,15 +479,34 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
         &format!("/v1/sync/pull?store_id={store_id}&device_id={device_owner}&since=0&limit=100"),
         Some(&owner.token),
         None,
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{pull}");
     // Le propriétaire reçoit le delta : les ventes append-only et l'état courant
     // des entités consolidées — un événement dépassé (v1 obsolète) ne circule pas.
     let events = pull["events"].as_array().unwrap();
-    assert!(events.len() >= 2, "le propriétaire reçoit les événements de l'employé : {}", events.len());
-    assert!(events.iter().any(|e| e["entity_type"] == "sale" && e["entity_id"] == "sale-1"), "vente de l'employé reçue : {pull}");
-    assert!(events.iter().any(|e| e["entity_type"] == "product" && e["payload"] == json!({ "name": "Riz 10 kg premium", "price": 24000 })), "état courant du produit (v2) reçu : {pull}");
-    assert!(!events.iter().any(|e| e["payload"] == product_payload && e["row_version"] == 1 && e["entity_type"] == "product"), "événements obsolètes du produit non poussés au-delà du curseur");
+    assert!(
+        events.len() >= 2,
+        "le propriétaire reçoit les événements de l'employé : {}",
+        events.len()
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["entity_type"] == "sale" && e["entity_id"] == "sale-1"),
+        "vente de l'employé reçue : {pull}"
+    );
+    assert!(
+        events.iter().any(|e| e["entity_type"] == "product"
+            && e["payload"] == json!({ "name": "Riz 10 kg premium", "price": 24000 })),
+        "état courant du produit (v2) reçu : {pull}"
+    );
+    assert!(
+        !events.iter().any(|e| e["payload"] == product_payload
+            && e["row_version"] == 1
+            && e["entity_type"] == "product"),
+        "événements obsolètes du produit non poussés au-delà du curseur"
+    );
     let next_cursor = pull["next_cursor"].as_i64().unwrap();
 
     // Deux appareils ont des compteurs local_seq indépendants : le conflit du
@@ -412,7 +522,8 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
             json!({ "name": "Version concurrente propriétaire", "price": 25000 }),
             2,
         )),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{collision}");
     assert_eq!(collision["acks"][0]["verdict"], "conflict", "{collision}");
     let same_local_sequence: i64 = sqlx::query_scalar(
@@ -423,41 +534,126 @@ async fn parcours_complet_magasin_licence_invitation_sync() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(same_local_sequence, 2, "les séquences locales identiques de deux appareils sont distinctes");
+    assert_eq!(
+        same_local_sequence, 2,
+        "les séquences locales identiques de deux appareils sont distinctes"
+    );
 
     // 13. Isolation multi-magasins : un second propriétaire ne voit rien du magasin A.
     let stranger = register(&app, &unique("etranger")).await;
-    let (status, _) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/members"), Some(&stranger.token), None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "non-membre → 404, jamais 403");
-    let (status, _) = call_json(&app, "GET", &format!("/v1/sync/pull?store_id={store_id}&device_id={device_owner}&since={next_cursor}"), Some(&stranger.token), None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "pull d'un autre magasin refusé");
+    let (status, _) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/members"),
+        Some(&stranger.token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "non-membre → 404, jamais 403"
+    );
+    let (status, _) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/sync/pull?store_id={store_id}&device_id={device_owner}&since={next_cursor}"),
+        Some(&stranger.token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "pull d'un autre magasin refusé"
+    );
 
     // 14. Révocation d'appareil → push immédiatement refusé pour l'appareil révoqué.
-    let (status, _) = call_json(&app, "POST", &format!("/v1/devices/{device_employee}/revoke"), Some(&owner.token), None).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/devices/{device_employee}/revoke"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(push_body(uuid::Uuid::new_v4(), 7, json!({ "x": 1 }), 3))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(push_body(uuid::Uuid::new_v4(), 7, json!({ "x": 1 }), 3)),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "appareil révoqué : {res}");
 
     // 15. Suspension de licence → push refusé ; réactivation → opérationnel.
-    let (_, lic_list) = call_json(&app, "GET", &format!("/v1/licenses/status?store_id={store_id}"), Some(&owner.token), None).await;
+    let (_, lic_list) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/licenses/status?store_id={store_id}"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(lic_list["status"], "active", "{lic_list}");
     sqlx::query("UPDATE store_licenses SET status = 'suspended' WHERE id = $1")
         .bind(license_id)
         .execute(&pool)
         .await
         .unwrap();
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_body_owner(uuid::Uuid::new_v4(), 8, json!({ "x": 2 }), 1))).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "licence suspendue → sync refusée : {res}");
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(push_body_owner(
+            uuid::Uuid::new_v4(),
+            8,
+            json!({ "x": 2 }),
+            1,
+        )),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "licence suspendue → sync refusée : {res}"
+    );
     sqlx::query("UPDATE store_licenses SET status = 'active' WHERE id = $1")
         .bind(license_id)
         .execute(&pool)
         .await
         .unwrap();
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_body_owner(uuid::Uuid::new_v4(), 9, json!({ "x": 3 }), 1))).await;
-    assert_eq!(status, StatusCode::OK, "licence réactivée → sync OK : {res}");
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(push_body_owner(
+            uuid::Uuid::new_v4(),
+            9,
+            json!({ "x": 3 }),
+            1,
+        )),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "licence réactivée → sync OK : {res}"
+    );
 
     // 16. L'audit du magasin reste disponible pour ses membres autorisés.
-    let (status, audit) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/audit"), Some(&owner.token), None).await;
+    let (status, audit) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/audit"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(audit.is_array());
 
@@ -472,7 +668,10 @@ async fn migrations_rejouables() {
         eprintln!("SKIP : VAROTRA_TEST_DATABASE_URL absente");
         return;
     };
-    varotra_server::MIGRATOR.run(&pool).await.expect("rejeu des migrations");
+    varotra_server::MIGRATOR
+        .run(&pool)
+        .await
+        .expect("rejeu des migrations");
     let has_platform_admin_column: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM information_schema.columns \
          WHERE table_schema = current_schema() AND table_name = 'account_users' \
@@ -528,7 +727,14 @@ async fn multi_caisses_et_consolidation() {
         Some(5),
     )
     .await;
-    let (status, _) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token), Some(json!({ "store_id": store_id }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        "/v1/licenses/activate",
+        Some(&owner.token),
+        Some(json!({ "store_id": store_id })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
 
     // 2. Employé invité + deux appareils enrôlés (une caisse chacun).
@@ -633,7 +839,11 @@ async fn multi_caisses_et_consolidation() {
         Some(json!({ "device_id": device_owner, "user_id": owner.user_id })),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "ré-affectation OK : ancienne révoquée");
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "ré-affectation OK : ancienne révoquée"
+    );
 
     // 5. Ventes simultanées des deux caisses, hors connexion puis synchronisées — aucun doublon.
     let push_sale = |ctx: &UserCtx, device: &str, reg_local: &str, seq: i64, total: i64| {
@@ -648,17 +858,41 @@ async fn multi_caisses_et_consolidation() {
         })
     };
     let sale_body = push_sale(&owner, &device_owner, &local1, 1, 12_000);
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(sale_body.clone())).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(sale_body.clone()),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
     assert_eq!(res["acks"][0]["verdict"], "applied", "{res}");
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&employee.token), Some(push_sale(&employee, &device_employee, &local2, 1, 8_000))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&employee.token),
+        Some(push_sale(&employee, &device_employee, &local2, 1, 8_000)),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
     assert_eq!(res["acks"][0]["verdict"], "applied", "{res}");
     // Rejeu réseau de la même vente (même id, même séquence, même payload)
     // → doublon absorbé, jamais comptée deux fois.
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(sale_body)).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(sale_body),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    assert_eq!(res["acks"][0]["verdict"], "duplicate", "rejeu = doublon : {res}");
+    assert_eq!(
+        res["acks"][0]["verdict"], "duplicate",
+        "rejeu = doublon : {res}"
+    );
 
     // Sessions de caisse : ouverture caisse 1, clôture caisse 2 avec écart -500.
     let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(json!({
@@ -686,9 +920,25 @@ async fn multi_caisses_et_consolidation() {
     assert_eq!(res["acks"][0]["verdict"], "applied", "{res}");
 
     // 6. Vente d'une caisse NON liée : acceptée (règle hors connexion) mais tracée.
-    let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_sale(&owner, &device_owner, "caisse-inconnue", 4, 1_000))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(push_sale(
+            &owner,
+            &device_owner,
+            "caisse-inconnue",
+            4,
+            1_000,
+        )),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    assert_eq!(res["acks"][0]["verdict"], "applied", "vente hors connexion jamais rejetée : {res}");
+    assert_eq!(
+        res["acks"][0]["verdict"], "applied",
+        "vente hors connexion jamais rejetée : {res}"
+    );
     let detail: serde_json::Value = sqlx::query_scalar(
         "SELECT detail FROM sync_logs WHERE store_id = $1 AND direction = 'push' \
          ORDER BY started_at DESC LIMIT 1",
@@ -697,7 +947,10 @@ async fn multi_caisses_et_consolidation() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(detail["unbound_register_events"], 1, "écart d'affectation tracé : {detail}");
+    assert_eq!(
+        detail["unbound_register_events"], 1,
+        "écart d'affectation tracé : {detail}"
+    );
 
     // 7. Consolidation par caisse (permission reports.view — manager la possède).
     let (status, summary) = call_json(
@@ -710,8 +963,14 @@ async fn multi_caisses_et_consolidation() {
     .await;
     assert_eq!(status, StatusCode::OK, "{summary}");
     let rows = summary.as_array().unwrap();
-    let r1 = rows.iter().find(|r| r["register_id"] == json!(register_ids[0])).unwrap();
-    let r2 = rows.iter().find(|r| r["register_id"] == json!(register_ids[1])).unwrap();
+    let r1 = rows
+        .iter()
+        .find(|r| r["register_id"] == json!(register_ids[0]))
+        .unwrap();
+    let r2 = rows
+        .iter()
+        .find(|r| r["register_id"] == json!(register_ids[1]))
+        .unwrap();
     assert_eq!(r1["sales_total"], 12_000, "caisse 1 : {r1}");
     assert_eq!(r1["sessions_opened"], 1, "{r1}");
     assert_eq!(r2["sales_total"], 8_000, "caisse 2 : {r2}");
@@ -735,7 +994,14 @@ async fn multi_caisses_et_consolidation() {
     assert_eq!(store_summary["registers_active"], 3);
 
     // 9. Vue consolidée du propriétaire (reports.consolidated.view).
-    let (status, consolidated) = call_json(&app, "GET", "/v1/reports/stores-summary", Some(&owner.token), None).await;
+    let (status, consolidated) = call_json(
+        &app,
+        "GET",
+        "/v1/reports/stores-summary",
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{consolidated}");
     assert_eq!(consolidated["stores"].as_array().unwrap().len(), 1);
     assert_eq!(consolidated["total_revenue"], 21_000, "{consolidated}");
@@ -768,7 +1034,11 @@ async fn multi_caisses_et_consolidation() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "cashier sans reports.view : refusé");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "cashier sans reports.view : refusé"
+    );
 
     pool.close().await;
 }
@@ -786,8 +1056,14 @@ async fn portail_fournisseur_cycle_complet() {
 
     // 1. Propriétaire + magasin + licence active.
     let owner = register(&app, &unique("proprio")).await;
-    let (status, store) = call_json(&app, "POST", "/v1/stores", Some(&owner.token),
-        Some(json!({ "name": "Magasin Fournisseur", "city": "Antsirabe" }))).await;
+    let (status, store) = call_json(
+        &app,
+        "POST",
+        "/v1/stores",
+        Some(&owner.token),
+        Some(json!({ "name": "Magasin Fournisseur", "city": "Antsirabe" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{store}");
     let store_id = store["id"].as_str().unwrap().to_string();
     create_test_license(
@@ -798,75 +1074,167 @@ async fn portail_fournisseur_cycle_complet() {
         Some(3),
     )
     .await;
-    let (status, _) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token), Some(json!({ "store_id": store_id }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        "/v1/licenses/activate",
+        Some(&owner.token),
+        Some(json!({ "store_id": store_id })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
 
     // 2. Inscription fournisseur puis connexion via /auth/login standard.
     let supplier_email = unique("fournisseur");
-    let (status, sup) = call_json(&app, "POST", "/v1/auth/register-supplier", None,
+    let (status, sup) = call_json(
+        &app,
+        "POST",
+        "/v1/auth/register-supplier",
+        None,
         Some(json!({
             "email": supplier_email, "password": "mot-de-passe-fournisseur-2026",
             "company_name": "Fournisseur Riz SARL", "contact_name": "Rakoto Jean",
             "phone": "+261 34 11 222 333", "tax_id": "TIN-2026-RIZ"
-        }))).await;
+        })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{sup}");
     let supplier_id = sup["supplier_id"].as_str().unwrap().to_string();
-    let (status, sup_login) = call_json(&app, "POST", "/v1/auth/login", None,
-        Some(json!({ "email": supplier_email, "password": "mot-de-passe-fournisseur-2026" }))).await;
+    let (status, sup_login) = call_json(
+        &app,
+        "POST",
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": supplier_email, "password": "mot-de-passe-fournisseur-2026" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{sup_login}");
     let supplier_token = sup_login["access_token"].as_str().unwrap().to_string();
 
     // 3. Le fournisseur ne voit aucune commande avant partenariat (portail vide).
-    let (status, orders) = call_json(&app, "GET", "/v1/supplier/orders", Some(&supplier_token), None).await;
+    let (status, orders) = call_json(
+        &app,
+        "GET",
+        "/v1/supplier/orders",
+        Some(&supplier_token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{orders}");
     assert_eq!(orders.as_array().unwrap().len(), 0);
 
     // 4. Demande de partenariat du magasin — fournisseur inconnu → 404.
-    let (status, _) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/supplier-relationships"),
-        Some(&owner.token), Some(json!({ "supplier_email": unique("inconnu") }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/supplier-relationships"),
+        Some(&owner.token),
+        Some(json!({ "supplier_email": unique("inconnu") })),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "fournisseur inconnu : 404");
-    let (status, rel) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/supplier-relationships"),
-        Some(&owner.token), Some(json!({ "supplier_email": supplier_email,
-            "commercial_terms": { "remise_globale_pct": 3, "delai_livraison_jours": 7 } }))).await;
+    let (status, rel) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/supplier-relationships"),
+        Some(&owner.token),
+        Some(json!({ "supplier_email": supplier_email,
+            "commercial_terms": { "remise_globale_pct": 3, "delai_livraison_jours": 7 } })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{rel}");
     assert_eq!(rel["status"], "pending");
     let rel_id = rel["id"].as_str().unwrap().to_string();
 
     // 5. Le fournisseur accepte le partenariat → actif.
-    let (status, rels) = call_json(&app, "GET", "/v1/supplier/relationships", Some(&supplier_token), None).await;
+    let (status, rels) = call_json(
+        &app,
+        "GET",
+        "/v1/supplier/relationships",
+        Some(&supplier_token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{rels}");
     assert_eq!(rels[0]["status"], "pending");
-    let (status, _) = call_json(&app, "POST", &format!("/v1/supplier/relationships/{rel_id}/accept"), Some(&supplier_token), None).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/supplier/relationships/{rel_id}/accept"),
+        Some(&supplier_token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
     // 6. Garde : commande vers un fournisseur sans partenariat actif → 409.
-    let (status, sup2) = call_json(&app, "POST", "/v1/auth/register-supplier", None,
-        Some(json!({ "email": unique("fournisseur2"), "password": "mot-de-passe-fournisseur-2026",
-            "company_name": "Concurrent SARL" }))).await;
+    let (status, sup2) = call_json(
+        &app,
+        "POST",
+        "/v1/auth/register-supplier",
+        None,
+        Some(
+            json!({ "email": unique("fournisseur2"), "password": "mot-de-passe-fournisseur-2026",
+            "company_name": "Concurrent SARL" }),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{sup2}");
-    let (status, err) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders"),
-        Some(&owner.token), Some(json!({
+    let (status, err) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders"),
+        Some(&owner.token),
+        Some(json!({
             "local_id": uuid::Uuid::new_v4().to_string(),
             "supplier_account_id": sup2["supplier_id"],
             "lines": [{ "name": "Huile 1L", "qty": 5, "unit_price": 8000 }]
-        }))).await;
-    assert_eq!(status, StatusCode::CONFLICT, "sans partenariat actif : {err}");
+        })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "sans partenariat actif : {err}"
+    );
 
     // 7. RBAC : un manager (non owner/admin) n'a pas purchasing.order.send.
-    let (status, inv) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/invitations"),
-        Some(&owner.token), Some(json!({ "email_or_phone": unique("gestionnaire"), "role_code": "manager" }))).await;
+    let (status, inv) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/invitations"),
+        Some(&owner.token),
+        Some(json!({ "email_or_phone": unique("gestionnaire"), "role_code": "manager" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{inv}");
     let manager = register(&app, inv["invitation"]["email_or_phone"].as_str().unwrap()).await;
-    let (status, _) = call_json(&app, "POST", "/v1/invitations/accept", Some(&manager.token),
-        Some(json!({ "token": inv["token"].as_str().unwrap() }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        "/v1/invitations/accept",
+        Some(&manager.token),
+        Some(json!({ "token": inv["token"].as_str().unwrap() })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, err) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders"),
-        Some(&manager.token), Some(json!({
+    let (status, err) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders"),
+        Some(&manager.token),
+        Some(json!({
             "local_id": uuid::Uuid::new_v4().to_string(),
             "supplier_account_id": supplier_id,
             "lines": [{ "name": "Sucre 1kg", "qty": 2, "unit_price": 3500 }]
-        }))).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "manager sans purchasing.order.send : {err}");
+        })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "manager sans purchasing.order.send : {err}"
+    );
 
     // 8. Envoi de la commande (owner) — rejeu du même local_id → 409.
     let local_id = uuid::Uuid::new_v4().to_string();
@@ -881,23 +1249,60 @@ async fn portail_fournisseur_cycle_complet() {
         "total_amount": 312000,
         "notes": "Livraison avant les fêtes"
     });
-    let (status, order) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders"),
-        Some(&owner.token), Some(order_body.clone())).await;
+    let (status, order) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders"),
+        Some(&owner.token),
+        Some(order_body.clone()),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{order}");
     assert_eq!(order["status"], "sent");
     let po_id = order["id"].as_str().unwrap().to_string();
-    let (status, err) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders"),
-        Some(&owner.token), Some(order_body)).await;
-    assert_eq!(status, StatusCode::CONFLICT, "rejeu du même local_id : {err}");
+    let (status, err) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders"),
+        Some(&owner.token),
+        Some(order_body),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "rejeu du même local_id : {err}"
+    );
 
     // 9. Le fournisseur voit la commande, la marque vue, propose une contre-offre.
-    let (status, list) = call_json(&app, "GET", "/v1/supplier/orders", Some(&supplier_token), None).await;
+    let (status, list) = call_json(
+        &app,
+        "GET",
+        "/v1/supplier/orders",
+        Some(&supplier_token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{list}");
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["id"], po_id);
-    let (status, _) = call_json(&app, "POST", &format!("/v1/supplier/orders/{po_id}/seen"), Some(&supplier_token), None).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/supplier/orders/{po_id}/seen"),
+        Some(&supplier_token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, detail) = call_json(&app, "GET", &format!("/v1/supplier/orders/{po_id}"), Some(&supplier_token), None).await;
+    let (status, detail) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/supplier/orders/{po_id}"),
+        Some(&supplier_token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{detail}");
     assert_eq!(detail["status"], "seen");
     let (status, prop) = call_json(&app, "POST", &format!("/v1/supplier/orders/{po_id}/proposals"),
@@ -913,57 +1318,134 @@ async fn portail_fournisseur_cycle_complet() {
     let prop_id = prop["proposal_id"].as_str().unwrap().to_string();
 
     // 10. Le magasin refuse la proposition (retour à seen) puis le fournisseur accepte direct.
-    let (status, upd) = call_json(&app, "POST",
+    let (status, upd) = call_json(
+        &app,
+        "POST",
         &format!("/v1/stores/{store_id}/purchase-orders/{po_id}/proposals/{prop_id}/reject"),
-        Some(&owner.token), Some(json!({ "note": "Besoin des 10 sacs complets" }))).await;
+        Some(&owner.token),
+        Some(json!({ "note": "Besoin des 10 sacs complets" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{upd}");
     assert_eq!(upd["status"], "seen");
-    let (status, _upd) = call_json(&app, "POST", &format!("/v1/supplier/orders/{po_id}/accept"),
-        Some(&supplier_token), Some(json!({ "note": "Confirmation — livraison jeudi" }))).await;
+    let (status, _upd) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/supplier/orders/{po_id}/accept"),
+        Some(&supplier_token),
+        Some(json!({ "note": "Confirmation — livraison jeudi" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, detail) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/purchase-orders/{po_id}"), Some(&owner.token), None).await;
+    let (status, detail) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/purchase-orders/{po_id}"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{detail}");
     assert_eq!(detail["status"], "accepted");
 
     // 11. Messagerie commerciale bilatérale sur le fil de la commande.
-    let (status, _) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders/{po_id}/messages"),
-        Some(&owner.token), Some(json!({ "body": "Livraison possible mercredi matin ?" }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders/{po_id}/messages"),
+        Some(&owner.token),
+        Some(json!({ "body": "Livraison possible mercredi matin ?" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
-    let (status, _) = call_json(&app, "POST", &format!("/v1/supplier/orders/{po_id}/messages"),
-        Some(&supplier_token), Some(json!({ "body": "Oui, caméra 8h — bon de livraison fourni." }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/supplier/orders/{po_id}/messages"),
+        Some(&supplier_token),
+        Some(json!({ "body": "Oui, caméra 8h — bon de livraison fourni." })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
-    let (_status, detail) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/purchase-orders/{po_id}"), Some(&owner.token), None).await;
+    let (_status, detail) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/purchase-orders/{po_id}"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     let messages = detail["messages"].as_array().unwrap();
-    assert_eq!(messages.len(), 2, "les deux messages sont visibles : {detail}");
+    assert_eq!(
+        messages.len(),
+        2,
+        "les deux messages sont visibles : {detail}"
+    );
     assert_eq!(messages[0]["sender_side"], "store");
     assert_eq!(messages[1]["sender_side"], "supplier");
 
     // 12. Historique complet du circuit : sent → seen → proposed → seen → accepted.
     let history = detail["history"].as_array().unwrap();
-    let statuses: Vec<&str> = history.iter().filter_map(|h| h["to_status"].as_str()).collect();
-    assert_eq!(statuses, vec!["sent", "seen", "proposed", "seen", "accepted"], "historique horodaté : {statuses:?}");
+    let statuses: Vec<&str> = history
+        .iter()
+        .filter_map(|h| h["to_status"].as_str())
+        .collect();
+    assert_eq!(
+        statuses,
+        vec!["sent", "seen", "proposed", "seen", "accepted"],
+        "historique horodaté : {statuses:?}"
+    );
 
     // 13. Phase 7 — livraison : refusée tant que la commande n'est pas confirmée,
     //     tracée avec la référence de réception une fois réceptionnée localement.
-    let (status, order2) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders"),
-        Some(&owner.token), Some(json!({
+    let (status, order2) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders"),
+        Some(&owner.token),
+        Some(json!({
             "local_id": uuid::Uuid::new_v4().to_string(), "supplier_account_id": supplier_id,
             "lines": [{ "name": "Sel 500g", "qty": 100, "unit_price": 500 }]
-        }))).await;
+        })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{order2}");
     let po2 = order2["id"].as_str().unwrap().to_string();
-    let (status, err) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders/{po2}/deliver"),
-        Some(&owner.token), Some(json!({ "reception_id": uuid::Uuid::new_v4().to_string() }))).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "livraison d'une commande non confirmée : {err}");
+    let (status, err) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders/{po2}/deliver"),
+        Some(&owner.token),
+        Some(json!({ "reception_id": uuid::Uuid::new_v4().to_string() })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "livraison d'une commande non confirmée : {err}"
+    );
     let (status, _) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders/{po_id}/deliver"),
         Some(&owner.token), Some(json!({ "reception_id": local_id, "note": "Réception validée localement, FIFO appliqué" }))).await;
     assert_eq!(status, StatusCode::OK);
-    let (_status, detail) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/purchase-orders/{po_id}"), Some(&owner.token), None).await;
+    let (_status, detail) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/purchase-orders/{po_id}"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(detail["status"], "delivered");
 
     // 14. La 2e commande est annulée (statuts ouverts uniquement).
-    let (status, upd) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/purchase-orders/{po2}/cancel"),
-        Some(&owner.token), Some(json!({ "note": "Quantité regroupée dans PO-2026-001" }))).await;
+    let (status, upd) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/purchase-orders/{po2}/cancel"),
+        Some(&owner.token),
+        Some(json!({ "note": "Quantité regroupée dans PO-2026-001" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{upd}");
     assert_eq!(upd["status"], "canceled");
 
@@ -972,25 +1454,53 @@ async fn portail_fournisseur_cycle_complet() {
         Some(json!({ "email": sup2["email"].as_str().unwrap_or("x@x.mg"), "password": "mot-de-passe-fournisseur-2026" }))).await;
     if sup2_login["access_token"].as_str().is_some() {
         let sup2_token = sup2_login["access_token"].as_str().unwrap().to_string();
-        let (status, _) = call_json(&app, "GET", &format!("/v1/supplier/orders/{po_id}"), Some(&sup2_token), None).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "commande d'un autre fournisseur : 404");
-        let (_status, other) = call_json(&app, "GET", "/v1/supplier/orders", Some(&sup2_token), None).await;
+        let (status, _) = call_json(
+            &app,
+            "GET",
+            &format!("/v1/supplier/orders/{po_id}"),
+            Some(&sup2_token),
+            None,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "commande d'un autre fournisseur : 404"
+        );
+        let (_status, other) =
+            call_json(&app, "GET", "/v1/supplier/orders", Some(&sup2_token), None).await;
         assert_eq!(other.as_array().unwrap().len(), 0);
     }
 
     // 16. Le fournisseur 1 ne voit pas la commande d'un magasin auquel il n'est pas lié.
     let stranger = register(&app, &unique("proprio2")).await;
-    let (status, store2) = call_json(&app, "POST", "/v1/stores", Some(&stranger.token),
-        Some(json!({ "name": "Autre Magasin" }))).await;
+    let (status, store2) = call_json(
+        &app,
+        "POST",
+        "/v1/stores",
+        Some(&stranger.token),
+        Some(json!({ "name": "Autre Magasin" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{store2}");
     let store2_id = store2["id"].as_str().unwrap().to_string();
-    let (status, order3) = call_json(&app, "POST", &format!("/v1/stores/{store2_id}/purchase-orders"),
-        Some(&stranger.token), Some(json!({
+    let (status, order3) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store2_id}/purchase-orders"),
+        Some(&stranger.token),
+        Some(json!({
             "local_id": uuid::Uuid::new_v4().to_string(),
             "supplier_account_id": supplier_id,
             "lines": [{ "name": "Test", "qty": 1, "unit_price": 100 }]
-        }))).await;
-    assert_eq!(status, StatusCode::CONFLICT, "magasin 2 sans partenariat → 409 (jamais créée)");
+        })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "magasin 2 sans partenariat → 409 (jamais créée)"
+    );
     let _ = order3;
 
     pool.close().await;
@@ -1029,7 +1539,14 @@ async fn phase9_compta_consolidation_cloture_garde() {
         Some(3),
     )
     .await;
-    let (status, activated) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token), Some(json!({ "store_id": store_id }))).await;
+    let (status, activated) = call_json(
+        &app,
+        "POST",
+        "/v1/licenses/activate",
+        Some(&owner.token),
+        Some(json!({ "store_id": store_id })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{activated}");
     let (status, d1) = call_json(
         &app,
@@ -1042,7 +1559,11 @@ async fn phase9_compta_consolidation_cloture_garde() {
     assert_eq!(status, StatusCode::CREATED, "{d1}");
     let device_owner = d1["id"].as_str().unwrap().to_string();
 
-    let push = |entity_type: &str, entity_id: &str, payload: Value, seq: i64, when: chrono::DateTime<chrono::Utc>| {
+    let push = |entity_type: &str,
+                entity_id: &str,
+                payload: Value,
+                seq: i64,
+                when: chrono::DateTime<chrono::Utc>| {
         json!({
             "store_id": store_id, "device_id": device_owner,
             "events": [{
@@ -1058,15 +1579,50 @@ async fn phase9_compta_consolidation_cloture_garde() {
     let now = chrono::Utc::now();
     let current_month = now.format("%Y-%m").to_string();
     for (etype, eid, payload, seq) in [
-        ("sale", "sale-a1", json!({ "register_id": "reg-1", "total": 10_000 }), 10i64),
-        ("sale", "sale-a2", json!({ "register_id": "reg-1", "total": 5_000 }), 11),
-        ("sale", "sale-r1", json!({ "register_id": "reg-1", "total": 2_000, "kind": "refund" }), 12),
-        ("cash_movement", "cm-1", json!({ "register_id": "reg-1", "movement_type": "sale", "amount": 15_000 }), 13),
-        ("register_session", "sess-1", json!({ "register_id": "reg-1", "status": "closed", "variance": -500 }), 14),
+        (
+            "sale",
+            "sale-a1",
+            json!({ "register_id": "reg-1", "total": 10_000 }),
+            10i64,
+        ),
+        (
+            "sale",
+            "sale-a2",
+            json!({ "register_id": "reg-1", "total": 5_000 }),
+            11,
+        ),
+        (
+            "sale",
+            "sale-r1",
+            json!({ "register_id": "reg-1", "total": 2_000, "kind": "refund" }),
+            12,
+        ),
+        (
+            "cash_movement",
+            "cm-1",
+            json!({ "register_id": "reg-1", "movement_type": "sale", "amount": 15_000 }),
+            13,
+        ),
+        (
+            "register_session",
+            "sess-1",
+            json!({ "register_id": "reg-1", "status": "closed", "variance": -500 }),
+            14,
+        ),
     ] {
-        let (status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push(etype, eid, payload, seq, now))).await;
+        let (status, res) = call_json(
+            &app,
+            "POST",
+            "/v1/sync/push",
+            Some(&owner.token),
+            Some(push(etype, eid, payload, seq, now)),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{res}");
-        assert_eq!(res["acks"][0]["verdict"], "applied", "{etype}/{eid} : {res}");
+        assert_eq!(
+            res["acks"][0]["verdict"], "applied",
+            "{etype}/{eid} : {res}"
+        );
     }
 
     // 3. RBAC : un manager (sans accounting.view) ne voit ni périodes ni consolidation.
@@ -1080,11 +1636,36 @@ async fn phase9_compta_consolidation_cloture_garde() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{inv}");
     let manager = register(&app, inv["invitation"]["email_or_phone"].as_str().unwrap()).await;
-    let (status, _) = call_json(&app, "POST", "/v1/invitations/accept", Some(&manager.token), Some(json!({ "token": inv["token"].as_str().unwrap() }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        "/v1/invitations/accept",
+        Some(&manager.token),
+        Some(json!({ "token": inv["token"].as_str().unwrap() })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/compta/periods"), Some(&manager.token), None).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "caissier sans accounting.view");
-    let (status, _) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/compta/consolidation"), Some(&manager.token), None).await;
+    let (status, _) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/compta/periods"),
+        Some(&manager.token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "caissier sans accounting.view"
+    );
+    let (status, _) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/compta/consolidation"),
+        Some(&manager.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     // 4. Consolidation JSON : le mois courant agrège exactement les événements poussés.
@@ -1101,7 +1682,11 @@ async fn phase9_compta_consolidation_cloture_garde() {
     let months = consol["months"].as_array().unwrap();
     assert_eq!(months.len(), 2);
     let cur = months.last().unwrap();
-    assert_eq!(cur["month"], current_month.as_str(), "fenêtre mensuelle triée");
+    assert_eq!(
+        cur["month"],
+        current_month.as_str(),
+        "fenêtre mensuelle triée"
+    );
     assert_eq!(cur["sales_count"], 2, "2 ventes non-remboursement");
     assert_eq!(cur["revenue"], 15_000);
     assert_eq!(cur["refunds"], 2_000);
@@ -1112,7 +1697,9 @@ async fn phase9_compta_consolidation_cloture_garde() {
     // 5. Export CSV : type MIME et en-tête comptable.
     let builder = Request::builder()
         .method("GET")
-        .uri(format!("/v1/stores/{store_id}/compta/consolidation?months=2&format=csv"))
+        .uri(format!(
+            "/v1/stores/{store_id}/compta/consolidation?months=2&format=csv"
+        ))
         .header("Authorization", format!("Bearer {}", owner.token))
         .header("Content-Type", "application/json")
         .body(Body::empty())
@@ -1120,18 +1707,36 @@ async fn phase9_compta_consolidation_cloture_garde() {
     let res = app.clone().oneshot(builder).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.headers()["content-type"], "text/csv; charset=utf-8");
-    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
     let text = String::from_utf8(bytes.to_vec()).unwrap();
-    assert!(text.starts_with("month,sales_count,revenue,refunds,cash_in,cash_out,variance_total,events_count"));
-    assert!(text.contains(&format!("{current_month},2,15000,2000,15000,0,-500,5")), "ligne du mois courant : {text}");
+    assert!(text.starts_with(
+        "month,sales_count,revenue,refunds,cash_in,cash_out,variance_total,events_count"
+    ));
+    assert!(
+        text.contains(&format!("{current_month},2,15000,2000,15000,0,-500,5")),
+        "ligne du mois courant : {text}"
+    );
 
     // 6. Consolidation multi-magasins (propriétaire) : totaux fusionnés.
-    let (status, all) = call_json(&app, "GET", "/v1/reports/compta-consolidated?months=2", Some(&owner.token), None).await;
+    let (status, all) = call_json(
+        &app,
+        "GET",
+        "/v1/reports/compta-consolidated?months=2",
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{all}");
     assert_eq!(all["stores"].as_array().unwrap().len(), 1);
     let totals = all["totals"].as_array().unwrap();
     assert_eq!(totals.last().unwrap()["month"], current_month.as_str());
-    assert_eq!(totals.last().unwrap()["revenue"], 15_000, "fusion des magasins du compte");
+    assert_eq!(
+        totals.last().unwrap()["revenue"],
+        15_000,
+        "fusion des magasins du compte"
+    );
 
     // 7. Clôture du mois courant : snapshot fidèle, statut closed.
     let (status, closed) = call_json(
@@ -1144,7 +1749,10 @@ async fn phase9_compta_consolidation_cloture_garde() {
     .await;
     assert_eq!(status, StatusCode::OK, "{closed}");
     assert_eq!(closed["status"], "closed");
-    assert_eq!(closed["snapshot"]["revenue"], 15_000, "snapshot = agrégats à la clôture");
+    assert_eq!(
+        closed["snapshot"]["revenue"], 15_000,
+        "snapshot = agrégats à la clôture"
+    );
     assert_eq!(closed["snapshot"]["eventsCount"], 5);
 
     // 8. Garde : une vente datée dans le mois clôturé est REJETÉE au push.
@@ -1153,17 +1761,39 @@ async fn phase9_compta_consolidation_cloture_garde() {
         "POST",
         "/v1/sync/push",
         Some(&owner.token),
-        Some(push("sale", "sale-late", json!({ "register_id": "reg-1", "total": 7_000 }), 20, now)),
+        Some(push(
+            "sale",
+            "sale-late",
+            json!({ "register_id": "reg-1", "total": 7_000 }),
+            20,
+            now,
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    assert_eq!(res["acks"][0]["verdict"], "rejected", "période clôturée protégée : {res}");
-    assert!(res["acks"][0]["detail"].as_str().unwrap_or("").contains("clôturée"));
+    assert_eq!(
+        res["acks"][0]["verdict"], "rejected",
+        "période clôturée protégée : {res}"
+    );
+    assert!(res["acks"][0]["detail"]
+        .as_str()
+        .unwrap_or("")
+        .contains("clôturée"));
 
     // 9. Consolidation inchangée après la garde (la vente rejetée n'entre pas).
-    let (status, consol2) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/compta/consolidation?months=2"), Some(&owner.token), None).await;
+    let (status, consol2) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/compta/consolidation?months=2"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{consol2}");
-    assert_eq!(consol2["months"].as_array().unwrap().last().unwrap()["revenue"], 15_000);
+    assert_eq!(
+        consol2["months"].as_array().unwrap().last().unwrap()["revenue"],
+        15_000
+    );
 
     // 10. Clôture d'une période future → 400.
     let future = if now.month() == 12 {
@@ -1171,27 +1801,64 @@ async fn phase9_compta_consolidation_cloture_garde() {
     } else {
         format!("{}-{:02}", now.year(), now.month() + 1)
     };
-    let (status, _) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/compta/periods/{future}/close"), Some(&owner.token), None).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "jamais de clôture d'un mois futur");
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/compta/periods/{future}/close"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "jamais de clôture d'un mois futur"
+    );
 
     // 11. Réouverture (propriétaire) : la garde tombe, la vente repoussée passe.
-    let (status, _) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/compta/periods/{current_month}/reopen"), Some(&owner.token), None).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/compta/periods/{current_month}/reopen"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let (status, res) = call_json(
         &app,
         "POST",
         "/v1/sync/push",
         Some(&owner.token),
-        Some(push("sale", "sale-late", json!({ "register_id": "reg-1", "total": 7_000 }), 20, now)),
+        Some(push(
+            "sale",
+            "sale-late",
+            json!({ "register_id": "reg-1", "total": 7_000 }),
+            20,
+            now,
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    assert_eq!(res["acks"][0]["verdict"], "applied", "événement repoussé après réouverture : {res}");
+    assert_eq!(
+        res["acks"][0]["verdict"], "applied",
+        "événement repoussé après réouverture : {res}"
+    );
 
     // 12. Re-clôture (snapshot inclut la vente tardive) puis rapprochement définitif.
-    let (status, closed2) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/compta/periods/{current_month}/close"), Some(&owner.token), None).await;
+    let (status, closed2) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/compta/periods/{current_month}/close"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{closed2}");
-    assert_eq!(closed2["snapshot"]["revenue"], 22_000, "15 000 + 7 000 après réouverture");
+    assert_eq!(
+        closed2["snapshot"]["revenue"], 22_000,
+        "15 000 + 7 000 après réouverture"
+    );
     let (status, rec) = call_json(
         &app,
         "POST",
@@ -1204,16 +1871,37 @@ async fn phase9_compta_consolidation_cloture_garde() {
     assert!(rec["reconciled_at"].is_string(), "rapprochement horodaté");
 
     // 13. Réouverture après rapprochement → 409 (période définitivement figée).
-    let (status, _) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/compta/periods/{current_month}/reopen"), Some(&owner.token), None).await;
-    assert_eq!(status, StatusCode::CONFLICT, "période rapprochée : jamais réouverte");
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/stores/{store_id}/compta/periods/{current_month}/reopen"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "période rapprochée : jamais réouverte"
+    );
 
     // 14. La liste des périodes montre la période rapprochée avec sa note.
-    let (status, periods) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/compta/periods"), Some(&owner.token), None).await;
+    let (status, periods) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/compta/periods"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{periods}");
     let arr = periods.as_array().unwrap();
     assert_eq!(arr.len(), 1);
     assert_eq!(arr[0]["period_month"], current_month.as_str());
-    assert_eq!(arr[0]["reconcile_note"], "Écart de caisse −500 vérifié, justificatif MG-2026-118");
+    assert_eq!(
+        arr[0]["reconcile_note"],
+        "Écart de caisse −500 vérifié, justificatif MG-2026-118"
+    );
 
     pool.close().await;
 }
@@ -1231,20 +1919,41 @@ async fn phase13_push_jetons_outbox_conflits() {
 
     // 1. Propriétaire + magasin actif + appareil enrôlé.
     let owner = register(&app, &unique("proprio-push")).await;
-    let (status, store) = call_json(&app, "POST", "/v1/stores", Some(&owner.token),
-        Some(json!({ "name": "Magasin Push", "city": "Antananarivo" }))).await;
+    let (status, store) = call_json(
+        &app,
+        "POST",
+        "/v1/stores",
+        Some(&owner.token),
+        Some(json!({ "name": "Magasin Push", "city": "Antananarivo" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{store}");
     let store_id = store["id"].as_str().unwrap().to_string();
     create_test_license(&pool, &store_id, "lifetime", None, None).await;
-    let (status, activated) = call_json(&app, "POST", "/v1/licenses/activate", Some(&owner.token),
-        Some(json!({ "store_id": store_id }))).await;
+    let (status, activated) = call_json(
+        &app,
+        "POST",
+        "/v1/licenses/activate",
+        Some(&owner.token),
+        Some(json!({ "store_id": store_id })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{activated}");
     assert!(activated["expires_at"].is_null());
-    assert!(activated["max_devices"].is_null(), "aucun plafond d'appareils pour une licence à vie");
+    assert!(
+        activated["max_devices"].is_null(),
+        "aucun plafond d'appareils pour une licence à vie"
+    );
     for register_number in 1..=4 {
-        let (status, register) = call_json(&app, "POST", &format!("/v1/stores/{store_id}/registers"),
-            Some(&owner.token), Some(json!({ "local_id": uuid::Uuid::new_v4().to_string(),
-                "name": format!("Caisse-{register_number}") }))).await;
+        let (status, register) = call_json(
+            &app,
+            "POST",
+            &format!("/v1/stores/{store_id}/registers"),
+            Some(&owner.token),
+            Some(json!({ "local_id": uuid::Uuid::new_v4().to_string(),
+                "name": format!("Caisse-{register_number}") })),
+        )
+        .await;
         assert_eq!(status, StatusCode::CREATED, "{register}");
     }
     let (status, d1) = call_json(&app, "POST", "/v1/devices/enroll", Some(&owner.token),
@@ -1253,15 +1962,31 @@ async fn phase13_push_jetons_outbox_conflits() {
     let device_owner = d1["id"].as_str().unwrap().to_string();
 
     // 2. Enregistrement du jeton push (appareil du compte → 200).
-    let (status, res) = call_json(&app, "POST", &format!("/v1/devices/{device_owner}/push-token"),
-        Some(&owner.token), Some(json!({ "token": "fcm-token-owner-1" }))).await;
+    let (status, res) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/devices/{device_owner}/push-token"),
+        Some(&owner.token),
+        Some(json!({ "token": "fcm-token-owner-1" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
     assert_eq!(res["registered"], true);
     // Un appareil tiers ne peut pas recevoir un jeton (secret de livraison).
     let stranger = register(&app, &unique("etranger-push")).await;
-    let (status, _) = call_json(&app, "POST", &format!("/v1/devices/{device_owner}/push-token"),
-        Some(&stranger.token), Some(json!({ "token": "fcm-token-vole" }))).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "jeton refusé sur appareil tiers");
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/devices/{device_owner}/push-token"),
+        Some(&stranger.token),
+        Some(json!({ "token": "fcm-token-vole" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "jeton refusé sur appareil tiers"
+    );
 
     // Deuxième appareil du magasin (destinataire) avec son propre jeton —
     // les notifications excluent l'appareil émetteur du conflit.
@@ -1270,34 +1995,68 @@ async fn phase13_push_jetons_outbox_conflits() {
     assert_eq!(status, StatusCode::CREATED, "{d2}");
     let device_owner2 = d2["id"].as_str().unwrap().to_string();
     for device_number in 3..=4 {
-        let (status, device) = call_json(&app, "POST", "/v1/devices/enroll", Some(&owner.token),
+        let (status, device) = call_json(
+            &app,
+            "POST",
+            "/v1/devices/enroll",
+            Some(&owner.token),
             Some(json!({ "store_id": store_id, "platform": "windows",
-                "device_name": format!("Poste-{device_number}"), "hardware_id": unique("hw") }))).await;
+                "device_name": format!("Poste-{device_number}"), "hardware_id": unique("hw") })),
+        )
+        .await;
         assert_eq!(status, StatusCode::CREATED, "{device}");
     }
-    let (status, _) = call_json(&app, "POST", &format!("/v1/devices/{device_owner2}/push-token"),
-        Some(&owner.token), Some(json!({ "token": "fcm-token-owner-2" }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/devices/{device_owner2}/push-token"),
+        Some(&owner.token),
+        Some(json!({ "token": "fcm-token-owner-2" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
 
     // 3. Conflit de synchronisation : produit v1 puis version divergente →
     //    record_conflict → l'outbox reçoit UNE ligne (appareil à jeton).
     // row_version = version d'entité (conflit si identique + payload divergent) ;
     // local_seq = identité locale de l'événement, toujours distincte (dédup §10.2).
-    let push_product = |id: &str, name: &str, seq: i64| json!({
-        "store_id": store_id, "device_id": device_owner,
-        "events": [{ "id": uuid::Uuid::new_v4(), "entity_type": "product", "entity_id": id,
-                     "operation": "upsert", "payload": json!({ "name": name, "price": 12000 }),
-                     "local_seq": seq, "row_version": 1,
-                     "occurred_at": chrono::Utc::now().to_rfc3339() }]
-    });
-    let (_status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_product("prod-push", "Riz 5 kg", 1))).await;
+    let push_product = |id: &str, name: &str, seq: i64| {
+        json!({
+            "store_id": store_id, "device_id": device_owner,
+            "events": [{ "id": uuid::Uuid::new_v4(), "entity_type": "product", "entity_id": id,
+                         "operation": "upsert", "payload": json!({ "name": name, "price": 12000 }),
+                         "local_seq": seq, "row_version": 1,
+                         "occurred_at": chrono::Utc::now().to_rfc3339() }]
+        })
+    };
+    let (_status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(push_product("prod-push", "Riz 5 kg", 1)),
+    )
+    .await;
     assert_eq!(res["acks"][0]["verdict"], "applied", "{res}");
-    let (_status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_product("prod-push", "Riz 5 kg PREMIUM", 2))).await;
+    let (_status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(push_product("prod-push", "Riz 5 kg PREMIUM", 2)),
+    )
+    .await;
     assert_eq!(res["acks"][0]["verdict"], "conflict", "{res}");
 
     // 4. Outbox (owner/admin, platform.sync.view) : 1 notification pending.
-    let (status, outbox) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/push/outbox"),
-        Some(&owner.token), None).await;
+    let (status, outbox) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/push/outbox"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{outbox}");
     let rows = outbox.as_array().unwrap();
     assert_eq!(rows.len(), 1, "un conflit = une notification : {outbox}");
@@ -1306,35 +2065,84 @@ async fn phase13_push_jetons_outbox_conflits() {
     assert_eq!(rows[0]["device_id"], device_owner2, "l'émetteur est exclu");
     assert_eq!(rows[0]["payload"]["entityId"], "prod-push");
     // Statut inconnu → 400.
-    let (status, _) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/push/outbox?status=inconnu"),
-        Some(&owner.token), None).await;
+    let (status, _) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/push/outbox?status=inconnu"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // 5. Livraison via l'adapteur (log) : pending → sent.
-    let (sent, failed) = varotra_server::push::deliver_pending(&pool).await.expect("livraison");
+    let (sent, failed) = varotra_server::push::deliver_pending(&pool)
+        .await
+        .expect("livraison");
     assert_eq!((sent, failed), (1, 0), "adapteur log : envoyée sans échec");
-    let (status, outbox) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/push/outbox?status=sent"),
-        Some(&owner.token), None).await;
+    let (status, outbox) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/push/outbox?status=sent"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(outbox.as_array().unwrap().len(), 1);
 
     // 6. Révocation du jeton → les conflits suivants n'enfilent plus rien.
-    let (status, res) = call_json(&app, "DELETE", &format!("/v1/devices/{device_owner}/push-token"),
-        Some(&owner.token), None).await;
+    let (status, res) = call_json(
+        &app,
+        "DELETE",
+        &format!("/v1/devices/{device_owner}/push-token"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{res}");
-    let (status, _) = call_json(&app, "DELETE", &format!("/v1/devices/{device_owner2}/push-token"),
-        Some(&owner.token), None).await;
+    let (status, _) = call_json(
+        &app,
+        "DELETE",
+        &format!("/v1/devices/{device_owner2}/push-token"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let (_status, res) = call_json(&app, "POST", "/v1/sync/push", Some(&owner.token), Some(push_product("prod-push", "Riz 5 kg SPECIAL", 3))).await;
+    let (_status, res) = call_json(
+        &app,
+        "POST",
+        "/v1/sync/push",
+        Some(&owner.token),
+        Some(push_product("prod-push", "Riz 5 kg SPECIAL", 3)),
+    )
+    .await;
     assert_eq!(res["acks"][0]["verdict"], "conflict", "{res}");
-    let (status, outbox) = call_json(&app, "GET", &format!("/v1/stores/{store_id}/push/outbox"),
-        Some(&owner.token), None).await;
+    let (status, outbox) = call_json(
+        &app,
+        "GET",
+        &format!("/v1/stores/{store_id}/push/outbox"),
+        Some(&owner.token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(outbox.as_array().unwrap().len(), 1, "jeton révoqué : aucune nouvelle notification");
+    assert_eq!(
+        outbox.as_array().unwrap().len(),
+        1,
+        "jeton révoqué : aucune nouvelle notification"
+    );
 
     // 7. Jeton vide ou trop long → 400.
-    let (status, _) = call_json(&app, "POST", &format!("/v1/devices/{device_owner}/push-token"),
-        Some(&owner.token), Some(json!({ "token": "   " }))).await;
+    let (status, _) = call_json(
+        &app,
+        "POST",
+        &format!("/v1/devices/{device_owner}/push-token"),
+        Some(&owner.token),
+        Some(json!({ "token": "   " })),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     pool.close().await;

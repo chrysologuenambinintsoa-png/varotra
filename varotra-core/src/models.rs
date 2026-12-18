@@ -40,7 +40,6 @@ pub struct SetupPayload {
     pub config: ConfigInput,
     pub admin: AdminInput,
     pub commerce: CommerceInput,
-    pub load_demo: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

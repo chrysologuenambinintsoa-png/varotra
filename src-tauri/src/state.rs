@@ -45,6 +45,7 @@ pub struct AppState {
 
 pub struct SessionEntry {
     pub ctx: AuthContext,
+    pub base_ctx: AuthContext,
     pub expires_at: i64, // timestamp Unix
 }
 
@@ -86,7 +87,8 @@ impl AppState {
                             .ok_or_else(|| "INVALID|permission de terminal invalide".to_string())
                     })
                     .collect::<Result<std::collections::HashSet<_>, _>>()?;
-                ctx.permissions.retain(|permission| allowed_permissions.contains(permission.as_str()));
+                ctx.permissions
+                    .retain(|permission| allowed_permissions.contains(permission.as_str()));
                 ctx.roles.retain(|role| role != "admin" && role != "owner");
                 if !ctx.roles.iter().any(|role| role == "device_terminal") {
                     ctx.roles.push("device_terminal".to_string());
@@ -98,13 +100,20 @@ impl AppState {
         Ok(())
     }
 
-    pub fn create_session(&self, mut ctx: AuthContext) -> Result<(String, AuthContext), String> {
+    pub fn create_session(&self, ctx: AuthContext) -> Result<(String, AuthContext), String> {
+        let base_ctx = ctx;
+        let mut ctx = base_ctx.clone();
         self.apply_terminal_role(&mut ctx)?;
-        let token = uuid::Uuid::new_v4().to_string() + &uuid::Uuid::new_v4().simple().to_string()[..16];
+        let token =
+            uuid::Uuid::new_v4().to_string() + &uuid::Uuid::new_v4().simple().to_string()[..16];
         let now = chrono::Utc::now().timestamp();
         self.sessions.lock().insert(
             token.clone(),
-            SessionEntry { ctx: ctx.clone(), expires_at: now + SESSION_TTL_SECS },
+            SessionEntry {
+                ctx: ctx.clone(),
+                base_ctx,
+                expires_at: now + SESSION_TTL_SECS,
+            },
         );
         Ok((token, ctx))
     }
@@ -121,10 +130,36 @@ impl AppState {
         let entry = sessions
             .get_mut(token)
             .ok_or_else(|| "NO_SESSION|session invalide — connectez-vous".to_string())?;
-        let mut ctx = entry.ctx.clone();
+        let mut ctx = entry.base_ctx.clone();
         self.apply_terminal_role(&mut ctx)?;
         entry.ctx = ctx.clone();
         Ok(ctx)
+    }
+
+    pub fn bypass_terminal_role_for_session(&self, token: &str) -> Result<AuthContext, String> {
+        let mut sessions = self.sessions.lock();
+        if sessions
+            .get(token)
+            .is_some_and(|entry| entry.expires_at <= chrono::Utc::now().timestamp())
+        {
+            sessions.remove(token);
+            return Err("SESSION_EXPIRED|session expirée — reconnectez-vous".to_string());
+        }
+        let entry = sessions
+            .get_mut(token)
+            .ok_or_else(|| "NO_SESSION|session invalide — connectez-vous".to_string())?;
+        if !entry
+            .base_ctx
+            .permissions
+            .iter()
+            .any(|permission| permission == "employees.manage")
+        {
+            return Err(
+                "PERMISSION|gestion des employés requise pour le mode administrateur".to_string(),
+            );
+        }
+        entry.ctx = entry.base_ctx.clone();
+        Ok(entry.ctx.clone())
     }
 
     /// Contexte d'authentification depuis le jeton (avec expiration glissante).
@@ -153,7 +188,9 @@ impl AppState {
     }
 
     pub fn drop_user_sessions(&self, user_id: &str) {
-        self.sessions.lock().retain(|_, entry| entry.ctx.user_id != user_id);
+        self.sessions
+            .lock()
+            .retain(|_, entry| entry.ctx.user_id != user_id);
     }
 }
 
@@ -178,4 +215,95 @@ pub fn err<E: Into<CoreError>>(error: E) -> CommandError {
         CoreError::Internal(_) => "INTERNAL",
     };
     CommandError(format!("{code}|{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_state() -> AppState {
+        let data_dir = std::env::temp_dir().join(format!("varotra-state-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        AppState {
+            db: Mutex::new(None),
+            db_path: std::sync::Mutex::new(String::new()),
+            data_dir,
+            sessions: Mutex::new(HashMap::new()),
+            install_id: std::sync::Mutex::new(String::new()),
+            app_version: String::new(),
+        }
+    }
+
+    fn context(permissions: &[&str]) -> AuthContext {
+        AuthContext {
+            user_id: "user-1".into(),
+            username: "admin".into(),
+            full_name: "Admin".into(),
+            roles: vec!["admin".into(), "owner".into()],
+            permissions: permissions
+                .iter()
+                .map(|permission| (*permission).into())
+                .collect(),
+        }
+    }
+
+    fn save_device_role(state: &AppState, permissions: &[&str]) {
+        let profile = serde_json::json!({
+            "role": {
+                "permissions": permissions
+            }
+        });
+        std::fs::write(
+            state.data_dir.join("device-profile.json"),
+            serde_json::to_vec(&profile).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn terminal_role_updates_recompute_from_authenticated_context() {
+        let state = test_state();
+        save_device_role(&state, &["pos.access"]);
+        let (token, initial) = state
+            .create_session(context(&[
+                "employees.manage",
+                "inventory.view",
+                "pos.access",
+            ]))
+            .unwrap();
+        assert_eq!(initial.permissions, vec!["pos.access"]);
+        assert_eq!(initial.roles, vec!["device_terminal"]);
+
+        save_device_role(&state, &["employees.manage", "inventory.view"]);
+        let updated = state.apply_terminal_role_to_session(&token).unwrap();
+        assert_eq!(
+            updated.permissions,
+            vec!["employees.manage", "inventory.view"]
+        );
+        assert_eq!(updated.roles, vec!["device_terminal"]);
+
+        let unrestricted = state.bypass_terminal_role_for_session(&token).unwrap();
+        assert_eq!(
+            unrestricted.permissions,
+            vec!["employees.manage", "inventory.view", "pos.access"]
+        );
+        assert_eq!(unrestricted.roles, vec!["admin", "owner"]);
+
+        std::fs::remove_dir_all(state.data_dir).unwrap();
+    }
+
+    #[test]
+    fn terminal_role_bypass_requires_employee_management_permission() {
+        let state = test_state();
+        save_device_role(&state, &["pos.access"]);
+        let (token, _) = state.create_session(context(&["pos.access"])).unwrap();
+
+        assert!(state.bypass_terminal_role_for_session(&token).is_err());
+        assert_eq!(
+            state.session(&token).unwrap().permissions,
+            vec!["pos.access"]
+        );
+
+        std::fs::remove_dir_all(state.data_dir).unwrap();
+    }
 }

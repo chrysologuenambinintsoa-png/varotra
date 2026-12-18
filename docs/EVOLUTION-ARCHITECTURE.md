@@ -94,7 +94,7 @@ Trois couches strictement séparées :
 | --- | --- | --- |
 | Interface | React 18 + TypeScript (Vite), zustand, i18next (fr/mg/en), react-router | 14 modules métier (`accounting`, `categories`, `customers`, `dashboard`, `finance`, `inventory`, `licenses`, `pos`, `products`, `purchases`, `reports`, `sales`, `settings`, `suppliers`), kit UI, graphiques SVG, écrans splash/assistant/connexion/licence |
 | Glue | Tauri 2 (Rust) — `src-tauri` | Commandes IPC enregistrées dans `lib.rs`, sessions, gestion fichiers, bundle NSIS + MSI |
-| Métier | `varotra-core` — Rust pur, sans UI | 16 services : `accounting`, `auth`, `backup`, `cash`, `catalog`, `demo`, `finance`, `inventory`, `maintenance`, `partners`, `pdf`, `purchasing`, `reports`, `sales`, `settings`, `store` + modules transverses (`licensing.rs`, `audit.rs`, `money.rs`, `db.rs`, `models.rs`, `errors.rs`) |
+| Métier | `varotra-core` — Rust pur, sans UI | 15 services : `accounting`, `auth`, `backup`, `cash`, `catalog`, `finance`, `inventory`, `maintenance`, `partners`, `pdf`, `purchasing`, `reports`, `sales`, `settings`, `store` + modules transverses (`licensing.rs`, `audit.rs`, `money.rs`, `db.rs`, `models.rs`, `errors.rs`) |
 
 Workspace Cargo : `src-tauri` + `varotra-core` + `tools/license-generator` (keygen Ed25519
 côté éditeur). Tests : 22 unitaires Rust, 19 d'intégration bout-en-bout (SQLite en

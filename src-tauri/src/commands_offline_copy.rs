@@ -105,7 +105,9 @@ fn apply_batch(
             || event.server_seq > next_cursor
             || !event.payload.is_object()
         {
-            return Err(rusqlite::Error::InvalidParameterName("invalid offline sync event".into()));
+            return Err(rusqlite::Error::InvalidParameterName(
+                "invalid offline sync event".into(),
+            ));
         }
     }
 
@@ -119,7 +121,9 @@ fn apply_batch(
         )
         .optional()?;
     if current_cursor.is_some_and(|cursor| next_cursor < cursor) {
-        return Err(rusqlite::Error::InvalidParameterName("offline copy cursor cannot move backwards".into()));
+        return Err(rusqlite::Error::InvalidParameterName(
+            "offline copy cursor cannot move backwards".into(),
+        ));
     }
     tx.execute(
         "INSERT INTO offline_copy_stores (store_id, store_name, cursor, last_synced_at) \
@@ -129,23 +133,29 @@ fn apply_batch(
     )?;
 
     for event in events {
-        let current: Option<(Option<i64>, i64)> = tx.query_row(
-            "SELECT row_version, server_seq FROM offline_copy_entities \
+        let current: Option<(Option<i64>, i64)> = tx
+            .query_row(
+                "SELECT row_version, server_seq FROM offline_copy_entities \
              WHERE store_id = ?1 AND entity_type = ?2 AND entity_id = ?3",
-            params![store_id, event.entity_type, event.entity_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional()?;
+                params![store_id, event.entity_type, event.entity_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
         let should_apply = match current {
             None => true,
-            Some((Some(old_version), old_seq)) => event.row_version
-                .is_some_and(|version| version > old_version || (version == old_version && event.server_seq > old_seq)),
-            Some((None, old_seq)) => event.row_version.is_some()
-                || event.server_seq > old_seq,
+            Some((Some(old_version), old_seq)) => event.row_version.is_some_and(|version| {
+                version > old_version || (version == old_version && event.server_seq > old_seq)
+            }),
+            Some((None, old_seq)) => event.row_version.is_some() || event.server_seq > old_seq,
         };
         if !should_apply {
             continue;
         }
-        let operation = if event.operation == "delete" { "delete" } else { "upsert" };
+        let operation = if event.operation == "delete" {
+            "delete"
+        } else {
+            "upsert"
+        };
         tx.execute(
             "INSERT INTO offline_copy_entities \
              (store_id, entity_type, entity_id, operation, payload, row_version, occurred_at, server_seq) \
@@ -189,8 +199,14 @@ pub fn offline_store_copy_apply(
 ) -> R<()> {
     authorize(&state, &token)?;
     std::fs::create_dir_all(&state.data_dir).map_err(|error| error.to_string())?;
-    apply_batch(&copy_db_path(&state), &store_id, &store_name, &events, next_cursor)
-        .map_err(|error| error.to_string())
+    apply_batch(
+        &copy_db_path(&state),
+        &store_id,
+        &store_name,
+        &events,
+        next_cursor,
+    )
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -201,23 +217,29 @@ pub fn offline_store_copies_list(state: State<AppState>, token: String) -> R<ser
         return Ok(serde_json::json!([]));
     }
     let conn = open_copy_db(&path).map_err(|error| error.to_string())?;
-    let mut stmt = conn.prepare(
-        "SELECT s.store_id, s.store_name, s.cursor, \
+    let mut stmt = conn
+        .prepare(
+            "SELECT s.store_id, s.store_name, s.cursor, \
                 (SELECT count(*) FROM offline_copy_entities e \
                  WHERE e.store_id = s.store_id AND e.operation = 'upsert'), \
                 s.last_synced_at \
          FROM offline_copy_stores s ORDER BY s.store_name COLLATE NOCASE",
-    ).map_err(|error| error.to_string())?;
-    let rows = stmt.query_map([], |row| {
-        Ok(OfflineCopyStore {
-            store_id: row.get(0)?,
-            store_name: row.get(1)?,
-            cursor: row.get(2)?,
-            entity_count: row.get(3)?,
-            last_synced_at: row.get(4)?,
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(OfflineCopyStore {
+                store_id: row.get(0)?,
+                store_name: row.get(1)?,
+                cursor: row.get(2)?,
+                entity_count: row.get(3)?,
+                last_synced_at: row.get(4)?,
+            })
         })
-    }).map_err(|error| error.to_string())?;
-    let stores = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?;
+    let stores = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
     serde_json::to_value(stores).map_err(|error| error.to_string())
 }
 
@@ -241,32 +263,38 @@ pub fn offline_store_copy_entities(
     let conn = open_copy_db(&path).map_err(|error| error.to_string())?;
     let limit = limit.unwrap_or(100).clamp(1, 200);
     let offset = offset.unwrap_or(0).max(0);
-    let mut stmt = conn.prepare(
-        "SELECT entity_type, entity_id, payload, row_version, occurred_at, server_seq \
+    let mut stmt = conn
+        .prepare(
+            "SELECT entity_type, entity_id, payload, row_version, occurred_at, server_seq \
          FROM offline_copy_entities \
          WHERE store_id = ?1 AND operation = 'upsert' \
            AND (?2 IS NULL OR entity_type = ?2) \
          ORDER BY entity_type, entity_id LIMIT ?3 OFFSET ?4",
-    ).map_err(|error| error.to_string())?;
-    let rows = stmt.query_map(params![store_id, entity_type, limit, offset], |row| {
-        let payload: String = row.get(2)?;
-        let payload = serde_json::from_str(&payload).map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(
-                2,
-                rusqlite::types::Type::Text,
-                Box::new(error),
-            )
-        })?;
-        Ok(OfflineCopyEntity {
-            entity_type: row.get(0)?,
-            entity_id: row.get(1)?,
-            payload,
-            row_version: row.get(3)?,
-            occurred_at: row.get(4)?,
-            server_seq: row.get(5)?,
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = stmt
+        .query_map(params![store_id, entity_type, limit, offset], |row| {
+            let payload: String = row.get(2)?;
+            let payload = serde_json::from_str(&payload).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    2,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            Ok(OfflineCopyEntity {
+                entity_type: row.get(0)?,
+                entity_id: row.get(1)?,
+                payload,
+                row_version: row.get(3)?,
+                occurred_at: row.get(4)?,
+                server_seq: row.get(5)?,
+            })
         })
-    }).map_err(|error| error.to_string())?;
-    let entities = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?;
+    let entities = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
     serde_json::to_value(entities).map_err(|error| error.to_string())
 }
 
@@ -285,18 +313,24 @@ pub fn offline_store_copy_types(
         return Ok(serde_json::json!([]));
     }
     let conn = open_copy_db(&path).map_err(|error| error.to_string())?;
-    let mut stmt = conn.prepare(
-        "SELECT entity_type, count(*) FROM offline_copy_entities \
+    let mut stmt = conn
+        .prepare(
+            "SELECT entity_type, count(*) FROM offline_copy_entities \
          WHERE store_id = ?1 AND operation = 'upsert' \
          GROUP BY entity_type ORDER BY entity_type",
-    ).map_err(|error| error.to_string())?;
-    let rows = stmt.query_map([store_id], |row| {
-        Ok(OfflineCopyEntityType {
-            entity_type: row.get(0)?,
-            count: row.get(1)?,
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = stmt
+        .query_map([store_id], |row| {
+            Ok(OfflineCopyEntityType {
+                entity_type: row.get(0)?,
+                count: row.get(1)?,
+            })
         })
-    }).map_err(|error| error.to_string())?;
-    let types = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?;
+    let types = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
     serde_json::to_value(types).map_err(|error| error.to_string())
 }
 
@@ -309,12 +343,21 @@ mod tests {
         let name = format!(
             "varotra-offline-copy-{}-{}.db",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         );
         std::env::temp_dir().join(name)
     }
 
-    fn event(id: &str, version: Option<i64>, seq: i64, operation: &str, name: &str) -> OfflineCopyEvent {
+    fn event(
+        id: &str,
+        version: Option<i64>,
+        seq: i64,
+        operation: &str,
+        name: &str,
+    ) -> OfflineCopyEvent {
         OfflineCopyEvent {
             id: id.into(),
             entity_type: "products".into(),
@@ -332,27 +375,69 @@ mod tests {
         let path = temp_db_path();
         let store_a = "00000000-0000-0000-0000-000000000001";
         let store_b = "00000000-0000-0000-0000-000000000002";
-        apply_batch(&path, store_a, "Magasin A", &[event(
-            "00000000-0000-0000-0000-000000000011", Some(2), 2, "upsert", "Nouveau",
-        )], 2).unwrap();
-        apply_batch(&path, store_a, "Magasin A", &[event(
-            "00000000-0000-0000-0000-000000000010", Some(1), 1, "upsert", "Ancien",
-        )], 2).unwrap();
-        apply_batch(&path, store_b, "Magasin B", &[event(
-            "00000000-0000-0000-0000-000000000012", Some(1), 1, "upsert", "Autre magasin",
-        )], 1).unwrap();
+        apply_batch(
+            &path,
+            store_a,
+            "Magasin A",
+            &[event(
+                "00000000-0000-0000-0000-000000000011",
+                Some(2),
+                2,
+                "upsert",
+                "Nouveau",
+            )],
+            2,
+        )
+        .unwrap();
+        apply_batch(
+            &path,
+            store_a,
+            "Magasin A",
+            &[event(
+                "00000000-0000-0000-0000-000000000010",
+                Some(1),
+                1,
+                "upsert",
+                "Ancien",
+            )],
+            2,
+        )
+        .unwrap();
+        apply_batch(
+            &path,
+            store_b,
+            "Magasin B",
+            &[event(
+                "00000000-0000-0000-0000-000000000012",
+                Some(1),
+                1,
+                "upsert",
+                "Autre magasin",
+            )],
+            1,
+        )
+        .unwrap();
 
         let conn = open_copy_db(&path).unwrap();
-        let (payload, cursor): (String, i64) = conn.query_row(
-            "SELECT e.payload, s.cursor FROM offline_copy_entities e \
+        let (payload, cursor): (String, i64) = conn
+            .query_row(
+                "SELECT e.payload, s.cursor FROM offline_copy_entities e \
              JOIN offline_copy_stores s USING(store_id) \
              WHERE e.store_id=?1 AND e.entity_id='product-1'",
-            [store_a],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&payload).unwrap()["name"], "Nouveau");
+                [store_a],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&payload).unwrap()["name"],
+            "Nouveau"
+        );
         assert_eq!(cursor, 2);
-        let distinct_stores: i64 = conn.query_row("SELECT count(*) FROM offline_copy_stores", [], |row| row.get(0)).unwrap();
+        let distinct_stores: i64 = conn
+            .query_row("SELECT count(*) FROM offline_copy_stores", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
         assert_eq!(distinct_stores, 2);
         drop(conn);
         let _ = std::fs::remove_file(&path);

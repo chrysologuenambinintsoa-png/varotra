@@ -20,6 +20,42 @@ function getErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
+function AuthNumericKeypad(props: {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  disabled?: boolean;
+  label: string;
+  submitLabel: string;
+  deleteLabel: string;
+  canSubmit: boolean;
+  maxLength?: number;
+}) {
+  const addDigit = (digit: string) => {
+    if (props.maxLength === undefined || props.value.length < props.maxLength) {
+      props.onChange(`${props.value}${digit}`);
+    }
+  };
+  const removeDigit = () => props.onChange(Array.from(props.value).slice(0, -1).join(""));
+
+  return (
+    <div className="auth-keypad" role="group" aria-label={props.label}>
+      {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
+        <button type="button" className="auth-key" key={digit} disabled={props.disabled} onClick={() => addDigit(digit)}>
+          {digit}
+        </button>
+      ))}
+      <button type="button" className="auth-key auth-key-action" disabled={props.disabled || !props.value} aria-label={props.deleteLabel} onClick={removeDigit}>
+        <FontAwesomeIcon icon={Icons.backspace} />
+      </button>
+      <button type="button" className="auth-key" disabled={props.disabled} onClick={() => addDigit("0")}>0</button>
+      <button type="button" className="auth-key auth-key-submit" disabled={props.disabled || !props.canSubmit} aria-label={props.submitLabel} onClick={props.onSubmit}>
+        <FontAwesomeIcon icon={Icons.check} />
+      </button>
+    </div>
+  );
+}
+
 function AuthPinPad(props: {
   value: string;
   onChange: (pin: string) => void;
@@ -104,20 +140,17 @@ function AuthPinPad(props: {
           onChange={(event) => props.onChange(event.target.value.replace(/\D/g, "").slice(0, 8))}
         />
       </div>
-      <div className="auth-keypad" role="group" aria-label={props.label}>
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
-          <button type="button" className="auth-key" key={digit} disabled={props.disabled} onClick={() => addDigit(digit)}>
-            {digit}
-          </button>
-        ))}
-        <button type="button" className="auth-key auth-key-action" disabled={props.disabled || !props.value} aria-label={props.deleteLabel} onClick={removeDigit}>
-          <FontAwesomeIcon icon={Icons.backspace} />
-        </button>
-        <button type="button" className="auth-key" disabled={props.disabled} onClick={() => addDigit("0")}>0</button>
-        <button type="button" className="auth-key auth-key-submit" disabled={props.disabled || props.value.length < 4} aria-label={props.submitLabel} onClick={props.onSubmit}>
-          <FontAwesomeIcon icon={Icons.check} />
-        </button>
-      </div>
+      <AuthNumericKeypad
+        value={props.value}
+        onChange={props.onChange}
+        onSubmit={props.onSubmit}
+        disabled={props.disabled}
+        label={props.label}
+        submitLabel={props.submitLabel}
+        deleteLabel={props.deleteLabel}
+        canSubmit={props.value.length >= 4}
+        maxLength={8}
+      />
     </div>
   );
 }
@@ -210,7 +243,15 @@ export function LoginLocked(props: { loggedIn: () => void; changeUser: () => voi
     .join(", ");
 
   return (
-    <div className="auth-wrap auth-screen auth-lock-screen">
+    <div
+      className="auth-wrap auth-screen auth-lock-screen"
+      onClick={(event) => {
+        if (showCredentials) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest("button, a, input, textarea, select, [role='button']")) return;
+        setShowCredentials(true);
+      }}
+    >
       <WindowTitleBar />
       <main className="auth-lock-layout">
         <div className="auth-lock-clock">
@@ -266,6 +307,16 @@ export function LoginLocked(props: { loggedIn: () => void; changeUser: () => voi
                       </button>
                     </div>
                   </Field>
+                  <AuthNumericKeypad
+                    value={password}
+                    onChange={setPassword}
+                    onSubmit={() => void unlock()}
+                    disabled={busy}
+                    label={t("auth.password")}
+                    submitLabel={t("auth.unlock")}
+                    deleteLabel={t("auth.deleteCharacter")}
+                    canSubmit={Boolean(password)}
+                  />
                   <button className="btn primary lg auth-lock-submit" disabled={busy || !password} onClick={() => void unlock()}>
                     <FontAwesomeIcon icon={Icons.unlock} /> {t("auth.unlock")}
                   </button>
@@ -463,6 +514,16 @@ export function LoginScreen(props: { loggedIn: () => void }) {
                   </button>
                 </div>
               </Field>
+              <AuthNumericKeypad
+                value={password}
+                onChange={setPassword}
+                onSubmit={() => void login()}
+                disabled={busy}
+                label={t("auth.password")}
+                submitLabel={t("auth.login")}
+                deleteLabel={t("auth.deleteCharacter")}
+                canSubmit={Boolean(username.trim() && password)}
+              />
               <button className="btn primary lg" style={{ width: "100%" }} disabled={busy || !username.trim() || !password} onClick={() => void login()}>
                 <FontAwesomeIcon icon={Icons.unlock} /> {t("auth.login")}
               </button>

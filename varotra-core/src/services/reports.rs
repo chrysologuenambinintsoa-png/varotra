@@ -604,7 +604,9 @@ fn customer_loyalty(conn: &Connection, from: &str, to: &str) -> CoreResult<(i64,
 
 #[cfg(test)]
 mod tests {
-    use super::{customer_loyalty, dashboard, gross_profit, payment_methods_report, revenue_analytics};
+    use super::{
+        customer_loyalty, dashboard, gross_profit, payment_methods_report, revenue_analytics,
+    };
     use rusqlite::Connection;
 
     #[test]

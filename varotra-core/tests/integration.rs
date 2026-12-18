@@ -57,7 +57,6 @@ fn setup_db() -> (Connection, String, String) {
             manage_variants: false,
             ticket_format: "ticket80".into(),
         },
-        load_demo: false,
     };
     let result =
         varotra_core::services::store::complete_setup(&mut conn, &payload, "install-test-1")

@@ -107,16 +107,18 @@ prévu pour les emails support/contact; son envoi n'est pas encore activé.
 ## Paramètres
 - **Système** : langue (fr/mg/en instantané), thème clair/sombre, formats, verrouillage auto.
 - **Magasin** : identité, logo, légal (NIF/STAT/RCS), taxes personnalisées.
-- **Caisse** : format ticket 58/80 mm, modes de paiement configurables, fonds initial.
+- **Caisse** : document automatique, formats de ticket et personnalisation des factures
+  (format A4/A5, titre, couleur, pied de page et éléments affichés).
 - **Stock** : alertes péremption, unités personnalisées, méthode de valorisation.
 - **Devises** : principales/secondaires, taux **manuels** (aucun service en ligne),
   historique ; chaque transaction conserve le taux appliqué.
 - **Sécurité** : PIN, mot de passe et code de récupération.
 - **Maintenance** : sauvegardes (dossier libre, vérification SHA-256, restauration avec
-  copie de sécurité préalable), diagnostic d'intégrité, données de démonstration
-  (volontaires), version & dossier de données.
+  copie de sécurité préalable), diagnostic d'intégrité, version & dossier de données.
 
 ## Impression
 Tickets 58/80 mm et factures A5/A4 générés en PDF local → fenêtre d'impression
 Windows (imprimantes thermiques incluses). Export PDF sauvegardable, réimpression
-depuis l'historique des ventes.
+depuis l'historique des ventes. Les options de facture se règlent dans
+**Paramètres → Caisse → Facture**, avec un aperçu en direct ; l'identité et le logo
+du magasin proviennent de **Paramètres → Magasin**.

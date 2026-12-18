@@ -14,6 +14,19 @@ import { printTicketHtml, printInvoiceHtml } from "@/services/printing";
 
 const POS_TILE_COLORS = ["#36b89a", "#e5604f", "#8f6fd6", "#ef9a3c", "#e5b94a", "#2f86c6", "#b5bd44"];
 const POS_PRODUCTS_PAGE_SIZE = 60;
+function contrastTextColor(background: string): string {
+  const hex = /^#([\da-f]{6})$/i.exec(background)?.[1];
+  if (!hex) return "#ffffff";
+  const linearChannel = (channel: string) => {
+    const value = parseInt(channel, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * linearChannel(hex.slice(0, 2)) +
+    0.7152 * linearChannel(hex.slice(2, 4)) +
+    0.0722 * linearChannel(hex.slice(4, 6));
+  return luminance > 0.24 ? "#263238" : "#ffffff";
+}
 const formatQuantityEntry = (quantityMilli: number, saleType: string) =>
   qtyMilliToString(quantityMilli, saleType === "unit" ? 0 : 3).replace(".", ",");
 
@@ -126,10 +139,6 @@ export function PosModule() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.token]);
-
-  useEffect(() => {
-    if (!loading) searchRef.current?.focus();
-  }, [loading]);
 
   useEffect(() => {
     const id = setTimeout(() => void loadProducts(), query ? 180 : 0);
@@ -361,6 +370,32 @@ export function PosModule() {
     }
   };
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target;
+      const isEditable = target instanceof HTMLElement
+        && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
+      const isNumpadDigit = /^Numpad\d$/.test(event.code);
+      const isNumpadDecimal = event.code === "NumpadDecimal";
+      if (isEditable && !(target === searchRef.current && (isNumpadDigit || isNumpadDecimal))) return;
+
+      const key = /^\d$/.test(event.key)
+        ? event.key
+        : event.key === "Backspace" ? "<"
+          : event.key === "Delete" ? "C"
+            : event.key === "Enter" && !isEditable ? "↵"
+              : (event.key === "," || event.key === "." || isNumpadDecimal) ? ","
+                : null;
+      if (key === null) return;
+      event.preventDefault();
+      handleKeypad(key);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleKeypad]);
+
   const quickPayment = (method: string) => {
     const mode = paymentModes.find((payment) => payment.id === method)
       ?? paymentModes.find((payment) => payment.name.toLowerCase().includes(method.toLowerCase()))
@@ -469,7 +504,7 @@ export function PosModule() {
       await Promise.all([loadProducts(), refreshHeld()]);
       try {
         if (app.settings["app.pos.document_type"] === "invoice") {
-          const b64 = await api.invoicePdf(session.token, result.saleId, "a4");
+          const b64 = await api.invoicePdf(session.token, result.saleId);
           await printInvoiceHtml(b64);
         } else {
           const format = app.settings["app.ticket.format"] === "ticket58" ? "ticket58" : "ticket80";
@@ -609,19 +644,22 @@ export function PosModule() {
                 </button>
               </div>
               <div className="pos-cats">
-                {categoryChips.map((c) => (
-                  <button
-                    key={c.id ?? "all"}
-                    className={`cat-chip ${categoryId === c.id ? "active" : ""}`}
-                    style={{ backgroundColor: c.id ? categoryColors.get(c.id) ?? POS_TILE_COLORS[0] : "#546e7a" }}
-                    onClick={() => {
-                      setCategoryId(c.id);
-                      setProductPage(0);
-                    }}
-                  >
-                    {c.name}
-                  </button>
-                ))}
+                {categoryChips.map((c) => {
+                  const color = c.id ? categoryColors.get(c.id) ?? POS_TILE_COLORS[0] : "#546e7a";
+                  return (
+                    <button
+                      key={c.id ?? "all"}
+                      className={`cat-chip ${categoryId === c.id ? "active" : ""}`}
+                      style={{ backgroundColor: color, color: contrastTextColor(color) }}
+                      onClick={() => {
+                        setCategoryId(c.id);
+                        setProductPage(0);
+                      }}
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
               </div>
               <div className="pos-grid">
             {products.length === 0 ? (
@@ -642,7 +680,7 @@ export function PosModule() {
                 const availableStock = Math.max(0, p.stockQty - reservedQty);
                 const tileColor = p.categoryId ? categoryColors.get(p.categoryId) ?? POS_TILE_COLORS[0] : POS_TILE_COLORS[0];
                 return (
-                  <div className="pos-product-option" key={p.id} style={{ backgroundColor: tileColor }}>
+                  <div className="pos-product-option" key={p.id} style={{ backgroundColor: tileColor, color: contrastTextColor(tileColor) }}>
                     <button className="pos-product" onClick={() => addProduct(p)}>
                       <ProductImage path={p.imagePath} alt={p.name} className="pos-product-image" />
                       <span className="p-name">{p.variantName ? `${p.name} (${p.variantName})` : p.name}</span>
@@ -805,7 +843,7 @@ export function PosModule() {
         </div>
       </div>
 
-      <div className="pos-reference-actions">
+      <div className={`pos-reference-actions${session.can("pos.credit") ? " pos-reference-actions-credit" : ""}`}>
         <button type="button" className="pos-reference-action" disabled={cart.lines.length === 0} onClick={() => quickPayment("Espèces")}>
           Espèces
         </button>
@@ -873,7 +911,7 @@ export function PosModule() {
                 className="btn ghost"
                 onClick={async () => {
                   try {
-                    const b64 = await api.invoicePdf(session.token!, lastSale.saleId, "a4");
+                    const b64 = await api.invoicePdf(session.token!, lastSale.saleId);
                     printInvoiceHtml(b64);
                   } catch (e) {
                     toastError((e as Error).message);
@@ -1198,7 +1236,12 @@ function SessionModal(props: SessionModalProps) {
   const app = useApp();
   const auth = useSession();
   const [float, setFloat] = useState("0");
-  const [counted, setCounted] = useState("0");
+  const [counted, setCounted] = useState(() => {
+    const decimals = app.mainCurrency?.decimals ?? 0;
+    return props.mode === "close"
+      ? ((props.expected ?? 0) / 10 ** decimals).toFixed(decimals)
+      : "0";
+  });
   const [movementType, setMovementType] = useState("in");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");

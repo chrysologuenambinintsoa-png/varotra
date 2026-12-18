@@ -181,6 +181,8 @@ export const api = {
   deviceProfileClear: () => invoke<void>("device_profile_clear"),
   deviceRoleApply: (token: string) =>
     invoke<import("@/stores/app").AuthContext>("device_role_apply", { token }),
+  deviceRoleBypass: (token: string) =>
+    invoke<import("@/stores/app").AuthContext>("device_role_bypass", { token }),
   syncOutboxPending: (token: string, limit = 100) =>
     invoke<SyncOutboxEvent[]>("sync_outbox_pending", { token, limit }),
   syncOutboxRecordResult: (token: string, result: { eventId: string; verdict: string; detail?: string }) =>
@@ -243,7 +245,6 @@ export const api = {
   updateStore: (token: string, store: unknown) => invoke<void>("update_store", { token, store }),
   resetBusinessData: (token: string) => invoke<void>("reset_business_data", { token }),
   deleteStoreAccount: (token: string) => invoke<void>("delete_store_account", { token }),
-  loadDemoData: (token: string) => invoke<{ products: number; suppliers: number } | unknown>("load_demo_data", { token }),
 
   // licence
   licenseStatus: () => invoke<LicenseStatus>("license_status"),

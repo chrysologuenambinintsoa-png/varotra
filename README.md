@@ -75,7 +75,7 @@ varotra/
 ├── tools/license-generator/# Outil ÉDITEUR : keygen Ed25519 + licences signées
 ├── database/
 │   ├── migrations/         # 5 migrations SQLite versionnées
-│   └── seeds/              # baseline.sql (référentiels) + demo.sql (volontaire)
+│   └── seeds/              # baseline.sql (référentiels)
 ├── scripts/                # Scripts dev / build / licences
 ├── docs/                   # Installation, guide utilisateur, technique, licences
 └── tests (vitest)          # src/__tests__/ — 13 tests frontend
@@ -114,12 +114,6 @@ Les installateurs sont produits dans `src-tauri/target/release/bundle/` :
 
 Le dossier de données est **indépendant du dossier d'installation** : les mises à jour
 ne suppriment jamais les données utilisateur.
-
-## Données de démonstration
-
-Elles ne sont **jamais** injectées automatiquement. Deux points d'entrée volontaires :
-1. cocher « Charger un jeu de données de démonstration » dans l'assistant de première configuration ;
-2. Paramètres → Maintenance → « Charger un jeu de données de démonstration ».
 
 ## Forfaits multi-magasins
 

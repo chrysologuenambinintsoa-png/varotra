@@ -119,10 +119,19 @@ export default function App() {
   }, [determinePhase]);
 
   const afterLocalLogin = async () => {
-    if (adminBypassRequested && session.ctx?.permissions.includes("employees.manage")) {
-      setAdminBypassRequested(false);
-      setPhase("app");
-      return;
+    if (adminBypassRequested && session.token) {
+      try {
+        const context = await api.deviceRoleBypass(session.token);
+        session.setSession(session.token, context);
+        setAdminBypassRequested(false);
+        setPhase("app");
+        return;
+      } catch (error) {
+        setAdminBypassRequested(false);
+        toastError(String(error));
+        setPhase("activation");
+        return;
+      }
     }
     try {
       const profile = await api.deviceProfileGet();
@@ -162,6 +171,7 @@ export default function App() {
   const licenseExpiresAt = app.bootStatus?.licenseStatus.expiresAt ?? null;
 
   const handleViewChange = (nextView: ViewKey) => {
+    if ((nextView === "license" || nextView === "platform") && !session.isAdmin()) return;
     if (nextView === view) return;
     const requiresVerification = app.settings["app.security.protect_pos_accounting"] === true;
     if (requiresVerification && (nextView === "pos" || nextView === "accounting")) {
@@ -170,6 +180,16 @@ export default function App() {
     }
     setView(nextView);
   };
+
+  useEffect(() => {
+    if (
+      phase === "app"
+      && (view === "license" || view === "platform")
+      && !session.isAdmin()
+    ) {
+      setView("home");
+    }
+  }, [phase, session.ctx?.roles, session.isAdmin, view]);
 
   // Verrouille l'application à la frontière UTC correspondant à la fin de validité.
   useEffect(() => {

@@ -95,8 +95,10 @@ factures A4/A5 mises en page comme des documents commerciaux, tickets 58/80 mm e
 rapports. Le nom légal, logo, coordonnées, identifiants fiscaux et mentions de bas
 de page proviennent des paramètres du magasin. Les horodatages et échéances sont
 formatés dans son fuseau horaire et selon son format de date. Le front ouvre une
-fenêtre d'impression dédiée (`window.print()`) — toutes les imprimantes Windows
-(thermiques incluses) sont utilisables.
+fenêtre dédiée et imprime directement le PDF intégré pour préserver sa netteté
+vectorielle — toutes les imprimantes Windows (thermiques incluses) sont utilisables.
+Les marges de la fenêtre sont supprimées pour éviter l'ajout par le navigateur de
+l'URL, de la date et de la pagination.
 
 ## Tests
 

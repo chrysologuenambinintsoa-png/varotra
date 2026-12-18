@@ -20,6 +20,7 @@ interface NavEntry {
   key: ViewKey;
   icon: keyof typeof Icons;
   perm?: string;
+  adminOnly?: boolean;
 }
 
 const NAV: Array<{ group?: string; items: NavEntry[] }> = [
@@ -56,8 +57,8 @@ const NAV: Array<{ group?: string; items: NavEntry[] }> = [
     group: "groupSystem",
     items: [
       { key: "settings", icon: "settings" },
-      { key: "platform", icon: "server" },
-      { key: "license", icon: "license" },
+      { key: "platform", icon: "server", adminOnly: true },
+      { key: "license", icon: "license", adminOnly: true },
     ],
   },
 ];
@@ -84,7 +85,7 @@ const NAV_COLORS: Record<ViewKey, string> = {
 };
 const HOME_TILE_KEYS: ViewKey[] = [
   "dashboard", "pos", "inventory", "purchases", "products", "sales",
-  "customers", "suppliers", "losses", "revenues", "accounting", "settings", "platform",
+  "customers", "suppliers", "losses", "revenues", "accounting", "platform", "license", "settings",
 ];
 
 export function AppLayout(props: {
@@ -199,6 +200,8 @@ export function AppLayout(props: {
   const syncLabel = t(`sync.phase.${syncStatus.phase}`);
   const activeNavGroup = NAV.find((group) => group.items.some((item) => item.key === props.view));
   const activeNavEntry = activeNavGroup?.items.find((item) => item.key === props.view);
+  const canAccessNavEntry = (item: NavEntry) =>
+    (!item.perm || session.can(item.perm)) && (!item.adminOnly || session.isAdmin());
   const moduleDescription = props.view === "dashboard"
     ? t("dashboard.basedOnSales")
     : props.view === "sales"
@@ -216,7 +219,7 @@ export function AppLayout(props: {
               : t(activeNavGroup?.group ? `nav.${activeNavGroup.group}` : "nav.home");
   const homeItems = HOME_TILE_KEYS.flatMap((key) => {
     const item = NAV.flatMap((group) => group.items).find((entry) => entry.key === key);
-    return item && (!item.perm || session.can(item.perm)) ? [item] : [];
+    return item && canAccessNavEntry(item) ? [item] : [];
   });
 
   return (
@@ -306,12 +309,13 @@ export function AppLayout(props: {
         </header>
 
         <nav className={`sidebar ${props.view === "home" ? "sidebar-home" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-          {props.view !== "home" && NAV.map((group, gi) => (
-            <div className="nav-group" key={gi}>
-              {group.group && <div className="nav-group-label">{t(`nav.${group.group}`)}</div>}
-              {group.items
-                .filter((item) => !item.perm || session.can(item.perm))
-                .map((item) => (
+          {props.view !== "home" && NAV.map((group, gi) => {
+            const visibleItems = group.items.filter(canAccessNavEntry);
+            if (visibleItems.length === 0) return null;
+            return (
+              <div className="nav-group" key={gi}>
+                {group.group && <div className="nav-group-label">{t(`nav.${group.group}`)}</div>}
+                {visibleItems.map((item) => (
                   <button
                     key={item.key}
                     className={`nav-item ${props.view === item.key ? "active" : ""}`}
@@ -327,8 +331,9 @@ export function AppLayout(props: {
                     {item.key === "inventory" && app.unreadCount > 0 && <span className="nav-badge">{app.unreadCount}</span>}
                   </button>
                 ))}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </nav>
 
         <main className="content">

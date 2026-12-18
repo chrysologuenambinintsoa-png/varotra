@@ -804,6 +804,41 @@ fn currency_settings(c: &rusqlite::Connection, code: &str) -> R<(String, u32)> {
     Ok((symbol, decimals))
 }
 
+fn invoice_setting_bool(settings: &serde_json::Value, key: &str, default: bool) -> bool {
+    settings[key].as_bool().unwrap_or(default)
+}
+
+fn invoice_setting_str<'a>(
+    settings: &'a serde_json::Value,
+    key: &str,
+    default: &'a str,
+) -> &'a str {
+    settings[key].as_str().unwrap_or(default)
+}
+
+fn invoice_color(value: &str) -> (f32, f32, f32) {
+    let Some(hex) = value
+        .strip_prefix('#')
+        .filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    else {
+        return (0.04, 0.12, 0.36);
+    };
+    let Ok(red) = u8::from_str_radix(&hex[0..2], 16) else {
+        return (0.04, 0.12, 0.36);
+    };
+    let Ok(green) = u8::from_str_radix(&hex[2..4], 16) else {
+        return (0.04, 0.12, 0.36);
+    };
+    let Ok(blue) = u8::from_str_radix(&hex[4..6], 16) else {
+        return (0.04, 0.12, 0.36);
+    };
+    (
+        f32::from(red) / 255.0,
+        f32::from(green) / 255.0,
+        f32::from(blue) / 255.0,
+    )
+}
+
 #[tauri::command]
 pub fn invoice_pdf(
     state: State<AppState>,
@@ -817,7 +852,9 @@ pub fn invoice_pdf(
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
     let store = load_store(c)?;
-    let logo = store_logo(&store)?;
+    let settings = varotra_core::services::settings::get_all(c)?;
+    let show_logo = invoice_setting_bool(&settings, "app.invoice.show_logo", true);
+    let logo = if show_logo { store_logo(&store)? } else { None };
     let sale = varotra_core::services::sales::get_sale(c, &sale_id)?;
     let (currency_symbol, decimals) = currency_settings(c, &store.main_currency)?;
     let formatted_date =
@@ -866,12 +903,40 @@ pub fn invoice_pdf(
             )
         })
         .collect();
+    let default_footer = store
+        .other_legal
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or("Merci de votre confiance");
+    let footer = invoice_setting_str(&settings, "app.invoice.footer", default_footer);
+    let title = invoice_setting_str(&settings, "app.invoice.title", "FACTURE")
+        .trim()
+        .to_string();
+    let title = if title.is_empty() { "FACTURE" } else { &title };
+    let color = invoice_color(invoice_setting_str(
+        &settings,
+        "app.invoice.color",
+        "#0a1f5c",
+    ));
     let data = varotra_core::services::pdf::InvoiceData {
         store_name: &store.name,
         legal_name: store.legal_name.as_deref(),
         store_lines: store_contact_lines(&store),
         legal_lines: store_legal_lines(&store),
         logo: logo.as_deref(),
+        title,
+        accent_color: color,
+        show_logo,
+        show_store_contact: invoice_setting_bool(&settings, "app.invoice.show_store_contact", true),
+        show_legal_info: invoice_setting_bool(&settings, "app.invoice.show_legal_info", true),
+        show_customer: invoice_setting_bool(&settings, "app.invoice.show_customer", true),
+        show_payment: invoice_setting_bool(&settings, "app.invoice.show_payment", true),
+        show_tax_column: invoice_setting_bool(&settings, "app.invoice.show_tax_column", true),
+        show_discount_column: invoice_setting_bool(
+            &settings,
+            "app.invoice.show_discount_column",
+            true,
+        ),
         invoice_no: sale["invoiceNo"]
             .as_str()
             .unwrap_or(&sale["saleNo"].as_str().unwrap_or("")),
@@ -888,15 +953,14 @@ pub fn invoice_pdf(
         credit_due_date: credit_due_date.as_deref(),
         currency: &currency_symbol,
         payment_summary: &payments.join("  •  "),
-        footer: store
-            .other_legal
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or("Merci de votre confiance"),
+        footer,
     };
-    let fmt = match format.as_deref() {
-        Some("a4") => varotra_core::services::pdf::PageFormat::A4,
-        _ => varotra_core::services::pdf::PageFormat::A5,
+    let page_format = format
+        .as_deref()
+        .unwrap_or_else(|| invoice_setting_str(&settings, "app.invoice.format", "a4"));
+    let fmt = match page_format {
+        "a5" => varotra_core::services::pdf::PageFormat::A5,
+        _ => varotra_core::services::pdf::PageFormat::A4,
     };
     let bytes = varotra_core::services::pdf::build_invoice_pdf(&data, fmt)?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
@@ -1012,6 +1076,13 @@ pub fn report_pdf(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invoice_color_rejects_malformed_hex_without_panicking() {
+        assert_eq!(invoice_color("#ff8000"), (1.0, 128.0 / 255.0, 0.0));
+        assert_eq!(invoice_color("#€abc"), (0.04, 0.12, 0.36));
+        assert_eq!(invoice_color("not-a-color"), (0.04, 0.12, 0.36));
+    }
 
     #[test]
     fn ticket_timestamp_uses_the_store_timezone_and_date_format() {

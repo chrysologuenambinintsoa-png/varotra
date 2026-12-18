@@ -261,12 +261,6 @@ pub fn complete_setup(
 
     tx.commit()?;
 
-    // Données de démonstration : uniquement si demandé explicitement dans l'assistant
-    if payload.load_demo {
-        super::settings::install_id(conn)?;
-        crate::db::load_demo_seed(conn, &warehouse_id, &admin.user_id)?;
-    }
-
     crate::audit::log(
         conn,
         Some(&admin.user_id),

@@ -7,6 +7,7 @@ type PrintDocument = { pdfB64: string; title: string };
 export function PrintWindow() {
   const [document, setDocument] = useState<{ url: string; title: string } | null>(null);
   const printStarted = useRef(false);
+  const printFrameWindow = useRef<Window | null>(null);
 
   useEffect(() => {
     let objectUrl: string | undefined;
@@ -19,7 +20,7 @@ export function PrintWindow() {
       const bytes = Uint8Array.from(atob(payload.pdfB64), (char) => char.charCodeAt(0));
       objectUrl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       window.document.title = payload.title;
-      setDocument({ url: objectUrl, title: payload.title });
+      setDocument({ url: `${objectUrl}#toolbar=0&navpanes=0`, title: payload.title });
     }).then((unlisten) => {
       unlistenDocument = unlisten;
       if (active) return emitTo("main", "varotra-print-ready", label);
@@ -34,30 +35,44 @@ export function PrintWindow() {
   }, []);
 
   useEffect(() => {
-    const closeAfterPrint = () => {
-      void getCurrentWebviewWindow().close();
-    };
     window.addEventListener("afterprint", closeAfterPrint);
-    return () => window.removeEventListener("afterprint", closeAfterPrint);
+    return () => {
+      window.removeEventListener("afterprint", closeAfterPrint);
+      printFrameWindow.current?.removeEventListener("afterprint", closeAfterPrint);
+    };
   }, []);
 
   return (
-    <main style={{ width: "100vw", height: "100vh", overflow: "hidden", background: "#fff" }}>
-      {document && (
-        <iframe
-          title={document.title}
-          src={document.url}
-          onLoad={() => {
-            if (printStarted.current) return;
-            printStarted.current = true;
-            window.setTimeout(() => {
-              window.focus();
-              window.print();
-            }, 1000);
-          }}
-          style={{ width: "100%", height: "100%", border: 0 }}
-        />
-      )}
-    </main>
+    <>
+      <style>{`@page { margin: 0; }`}</style>
+      <main style={{ width: "100vw", height: "100vh", overflow: "hidden", background: "#fff" }}>
+        {document && (
+          <iframe
+            title={document.title}
+            src={document.url}
+            onLoad={(event) => {
+              if (printStarted.current) return;
+              printStarted.current = true;
+              const frameWindow = event.currentTarget.contentWindow;
+              if (!frameWindow) {
+                console.error("Impossible d’accéder à la fenêtre PDF pour l’impression.");
+                return;
+              }
+              printFrameWindow.current = frameWindow;
+              frameWindow.addEventListener("afterprint", closeAfterPrint);
+              window.setTimeout(() => {
+                frameWindow.focus();
+                frameWindow.print();
+              }, 1000);
+            }}
+            style={{ width: "100%", height: "100%", border: 0 }}
+          />
+        )}
+      </main>
+    </>
   );
+}
+
+function closeAfterPrint() {
+  void getCurrentWebviewWindow().close();
 }

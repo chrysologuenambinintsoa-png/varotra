@@ -5,7 +5,10 @@ use rusqlite::{Connection, Transaction};
 
 fn clear_business_data(tx: &Transaction<'_>) -> CoreResult<()> {
     tx.execute_batch(
-        "DELETE FROM refund_items;
+        "DELETE FROM count_session_items;
+         DELETE FROM count_sessions;
+         DELETE FROM count_rotation;
+         DELETE FROM refund_items;
          DELETE FROM refunds;
          DELETE FROM invoices;
          DELETE FROM sale_payments;
@@ -31,9 +34,9 @@ fn clear_business_data(tx: &Transaction<'_>) -> CoreResult<()> {
          DELETE FROM accounting_periods;
          DELETE FROM cash_sessions;
          DELETE FROM supplier_documents;
+         DELETE FROM products;
          DELETE FROM suppliers;
          DELETE FROM customers;
-         DELETE FROM products;
          UPDATE categories SET parent_id=NULL;
          DELETE FROM categories;
          DELETE FROM brands;
@@ -120,14 +123,38 @@ mod tests {
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO products (id,name,unit_id,sale_unit_id,created_at,updated_at)
-             VALUES ('product-1','Rice','s_u_kg','s_u_kg','now','now')",
+            "INSERT INTO suppliers (id,name,created_at,updated_at)
+             VALUES ('supplier-1','Supplier','now','now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO products (id,name,unit_id,sale_unit_id,default_supplier_id,created_at,updated_at)
+             VALUES ('product-1','Rice','s_u_kg','s_u_kg','supplier-1','now','now')",
             [],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO stock_levels (id,product_id,warehouse_id,quantity)
              VALUES ('stock-1','product-1','warehouse-1',5000)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO count_sessions (id,session_no,store_id,warehouse_id,name,created_by,created_at)
+             VALUES ('count-1','INV-1','store-1','warehouse-1','Count','user-1','now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO count_session_items (id,session_id,product_id,theoretical_milli)
+             VALUES ('count-item-1','count-1','product-1',5000)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO count_rotation (product_id,warehouse_id,updated_at)
+             VALUES ('product-1','warehouse-1','now')",
             [],
         )
         .unwrap();
@@ -143,7 +170,11 @@ mod tests {
         assert_eq!(count(&conn, "stores"), 1);
         assert_eq!(count(&conn, "users"), 0);
         assert_eq!(count(&conn, "products"), 0);
+        assert_eq!(count(&conn, "suppliers"), 0);
         assert_eq!(count(&conn, "stock_levels"), 0);
+        assert_eq!(count(&conn, "count_sessions"), 0);
+        assert_eq!(count(&conn, "count_session_items"), 0);
+        assert_eq!(count(&conn, "count_rotation"), 0);
         assert_eq!(count(&conn, "warehouses"), 1);
         assert_eq!(count(&conn, "licenses"), 1);
         assert_eq!(crate::db::integrity_check(&conn).unwrap(), "ok");
@@ -169,6 +200,41 @@ mod tests {
         )
         .unwrap();
         conn.execute(
+            "INSERT INTO warehouses (id,name,is_default,is_active) VALUES ('warehouse-1','Main',1,1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO suppliers (id,name,created_at,updated_at)
+             VALUES ('supplier-1','Supplier','now','now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO products (id,name,unit_id,sale_unit_id,default_supplier_id,created_at,updated_at)
+             VALUES ('product-1','Rice','s_u_kg','s_u_kg','supplier-1','now','now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO count_sessions (id,session_no,store_id,warehouse_id,name,created_by,created_at)
+             VALUES ('count-1','INV-1','store-1','warehouse-1','Count','user-1','now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO count_session_items (id,session_id,product_id,theoretical_milli)
+             VALUES ('count-item-1','count-1','product-1',5000)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO count_rotation (product_id,warehouse_id,updated_at)
+             VALUES ('product-1','warehouse-1','now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
             "INSERT INTO licenses (id,license_type,token,payload_json,signature,status,created_at)
              VALUES ('license-1','perpetual','token','{}','signature','active','now')",
             [],
@@ -180,6 +246,12 @@ mod tests {
         assert_eq!(count(&conn, "stores"), 0);
         assert_eq!(count(&conn, "owners"), 0);
         assert_eq!(count(&conn, "users"), 0);
+        assert_eq!(count(&conn, "products"), 0);
+        assert_eq!(count(&conn, "suppliers"), 0);
+        assert_eq!(count(&conn, "warehouses"), 0);
+        assert_eq!(count(&conn, "count_sessions"), 0);
+        assert_eq!(count(&conn, "count_session_items"), 0);
+        assert_eq!(count(&conn, "count_rotation"), 0);
         assert_eq!(count(&conn, "licenses"), 1);
         assert_eq!(count(&conn, "currencies"), 3);
         assert_eq!(

@@ -21,7 +21,10 @@ async fn main() {
     if std::env::args().any(|a| a == "--healthcheck") {
         let url = std::env::var("VAROTRA_DATABASE_URL").unwrap_or_default();
         let ok = match PgPoolOptions::new().max_connections(1).connect(&url).await {
-            Ok(pool) => sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&pool).await.is_ok(),
+            Ok(pool) => sqlx::query_scalar::<_, i32>("SELECT 1")
+                .fetch_one(&pool)
+                .await
+                .is_ok(),
             Err(_) => false,
         };
         if ok {
@@ -31,9 +34,10 @@ async fn main() {
     }
 
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            EnvFilter::new("varotra_server=info,tower_http=info")
-        }))
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("varotra_server=info,tower_http=info")),
+        )
         .init();
 
     let config = match Config::from_env() {
@@ -44,7 +48,11 @@ async fn main() {
         }
     };
 
-    let pool = match PgPoolOptions::new().max_connections(10).connect(&config.database_url).await {
+    let pool = match PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&config.database_url)
+        .await
+    {
         Ok(p) => p,
         Err(e) => {
             eprintln!("Connexion PostgreSQL impossible : {e}");
@@ -60,7 +68,10 @@ async fn main() {
         }
     }
 
-    let state = AppState { pool, config: Arc::new(config) };
+    let state = AppState {
+        pool,
+        config: Arc::new(config),
+    };
     let addr: SocketAddr = state
         .config
         .bind_addr

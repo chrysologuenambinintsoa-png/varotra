@@ -36,7 +36,8 @@ pub fn run() {
             // Ouverture, migrations versionnées puis seeds de référence (idempotents).
             let conn = varotra_core::db::open(db_path.to_str().expect("chemin base invalide"))
                 .map_err(|e| format!("ouverture base : {e}"))?;
-            let integrity = varotra_core::db::integrity_check(&conn).unwrap_or_else(|_| "unknown".into());
+            let integrity =
+                varotra_core::db::integrity_check(&conn).unwrap_or_else(|_| "unknown".into());
             if integrity != "ok" {
                 eprintln!("⚠️ intégrité base : {integrity}");
             }
@@ -69,7 +70,6 @@ pub fn run() {
             commands_core::update_store,
             commands_core::reset_business_data,
             commands_core::delete_store_account,
-            commands_core::load_demo_data,
             commands_core::login,
             commands_core::unlock_pin,
             commands_core::logout,
@@ -91,6 +91,7 @@ pub fn run() {
             commands_core::device_profile_save,
             commands_core::device_profile_clear,
             commands_core::device_role_apply,
+            commands_core::device_role_bypass,
             commands_core::sync_configure_paired,
             commands_core::sync_outbox_pending,
             commands_core::sync_outbox_record_result,
@@ -246,4 +247,3 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("erreur au lancement de VAROTRA");
 }
-

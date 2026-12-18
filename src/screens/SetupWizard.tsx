@@ -65,7 +65,7 @@ export function SetupWizard(props: { done: (recoveryCode: string | null) => void
   const [admin, setAdmin] = useState({ username: "", fullName: "", password: "", confirm: "", pin: "" });
   const [commerce, setCommerce] = useState({
     manageWeight: true, manageVolume: false, manageLots: false, manageExpiry: true,
-    manageDrinks: false, manageVariants: false, ticketFormat: "ticket80", loadDemo: false,
+    manageDrinks: false, manageVariants: false, ticketFormat: "ticket80",
   });
 
   const validateStep = (): boolean => {
@@ -126,7 +126,6 @@ export function SetupWizard(props: { done: (recoveryCode: string | null) => void
           manageDrinks: commerce.manageDrinks, manageVariants: commerce.manageVariants,
           ticketFormat: commerce.ticketFormat,
         },
-        loadDemo: commerce.loadDemo,
       };
       const result = await api.completeSetup(payload);
       void mainPreset;
@@ -414,11 +413,6 @@ export function SetupWizard(props: { done: (recoveryCode: string | null) => void
                   </Select>
                 </Field>
               </div>
-              <label className="checkbox-row mt-2">
-                <input type="checkbox" checked={commerce.loadDemo} onChange={(e) => setCommerce({ ...commerce, loadDemo: e.target.checked })} />
-                {t("wizard.loadDemo")}
-              </label>
-              <div className="hint muted tiny mt-1">{t("wizard.demoNote")}</div>
             </>
           )}
             </div>

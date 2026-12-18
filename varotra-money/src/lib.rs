@@ -86,10 +86,7 @@ pub fn parse_to_minor(input: &str, decimals: u32) -> Option<i64> {
     let frac_val: u64 = if frac_part.is_empty() {
         0
     } else if frac_part.len() <= decimals as usize {
-        frac_part
-            .parse::<u64>()
-            .ok()?
-            * 10u64.pow(decimals - frac_part.len() as u32)
+        frac_part.parse::<u64>().ok()? * 10u64.pow(decimals - frac_part.len() as u32)
     } else {
         // arrondi de la fraction excédentaire
         let keep: String = frac_part.chars().take(decimals as usize + 1).collect();
@@ -165,7 +162,7 @@ mod tests {
         assert_eq!(discount_amount(10_000, 500), 500); // 5 %
         assert_eq!(discount_amount(10_000, 1250), 1_250); // 12,5 %
         assert_eq!(tax_from_ht(10_000, 2000), 2_000); // TVA 20 %
-        // TTC 12 000 avec TVA 20 % → taxe = 2 000
+                                                      // TTC 12 000 avec TVA 20 % → taxe = 2 000
         assert_eq!(tax_from_ttc(12_000, 2000), 2_000);
         assert_eq!(ht_from_ttc(12_000, 2000), 10_000);
         // TTC 16 000 avec TVA 14 % : taxe = 16 000 × 1400 / 11 400 = 1 965
@@ -208,7 +205,10 @@ mod tests {
         assert_eq!(ean13_check_digit("400638133393"), Some(1));
         // 600123400001 : somme pondérée 27 → chiffre de contrôle 3
         assert_eq!(ean13_check_digit("600123400001"), Some(3));
-        assert_eq!(generate_ean13("6001234000").as_deref(), Some("6001234000006"));
+        assert_eq!(
+            generate_ean13("6001234000").as_deref(),
+            Some("6001234000006")
+        );
         assert_eq!(ean13_check_digit("abc"), None);
     }
 }

@@ -74,7 +74,6 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> CoreResult<bool> 
 }
 
 pub const BASELINE_SEED: &str = include_str!("../../database/seeds/baseline.sql");
-pub const DEMO_SEED: &str = include_str!("../../database/seeds/demo.sql");
 
 /// Ouvre la base avec les pragmas adaptés à un logiciel commercial local.
 pub fn open(path: &str) -> CoreResult<Connection> {
@@ -124,30 +123,6 @@ pub fn migrate(conn: &mut Connection) -> CoreResult<()> {
 /// Seed de référence (INSERT OR IGNORE : idempotent, ne touche pas aux données utilisateur).
 pub fn seed_baseline(conn: &Connection) -> CoreResult<()> {
     conn.execute_batch(BASELINE_SEED)?;
-    Ok(())
-}
-
-/// Charge le seed de démonstration en remplaçant les jetons runtime.
-/// Ne doit être appelé que sur demande explicite de l'utilisateur.
-pub fn load_demo_seed(conn: &Connection, warehouse_id: &str, user_id: &str) -> CoreResult<()> {
-    let now = crate::util::now_iso();
-    let now_d45 = crate::util::add_days_iso(&now, 45);
-    let now_d150 = crate::util::add_days_iso(&now, 150);
-    let now_d20 = crate::util::add_days_iso(&now, 20);
-    let now_d90 = crate::util::add_days_iso(&now, 90);
-    let now_d7 = crate::util::add_days_iso(&now, 7);
-    let now_d120 = crate::util::add_days_iso(&now, 120);
-    let sql = DEMO_SEED
-        .replace("{{WH}}", warehouse_id)
-        .replace("{{U}}", user_id)
-        .replace("{{NOW+45d}}", &now_d45)
-        .replace("{{NOW+150d}}", &now_d150)
-        .replace("{{NOW+20d}}", &now_d20)
-        .replace("{{NOW+90d}}", &now_d90)
-        .replace("{{NOW+7d}}", &now_d7)
-        .replace("{{NOW+120d}}", &now_d120)
-        .replace("{{NOW}}", &now);
-    conn.execute_batch(&sql)?;
     Ok(())
 }
 

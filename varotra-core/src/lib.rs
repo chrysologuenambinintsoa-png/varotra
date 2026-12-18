@@ -20,7 +20,6 @@ pub mod services {
     pub mod backup;
     pub mod cash;
     pub mod catalog;
-    pub mod demo;
     pub mod finance;
     pub mod inventory;
     pub mod maintenance;

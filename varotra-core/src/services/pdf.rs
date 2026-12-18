@@ -301,6 +301,15 @@ pub struct InvoiceData<'a> {
     pub store_lines: Vec<String>, // adresse, tel, email
     pub legal_lines: Vec<String>, // NIF, STAT, RCS
     pub logo: Option<&'a [u8]>,
+    pub title: &'a str,
+    pub accent_color: (f32, f32, f32),
+    pub show_logo: bool,
+    pub show_store_contact: bool,
+    pub show_legal_info: bool,
+    pub show_customer: bool,
+    pub show_payment: bool,
+    pub show_tax_column: bool,
+    pub show_discount_column: bool,
     pub invoice_no: &'a str,
     pub date: &'a str,
     pub customer_name: Option<&'a str>,
@@ -327,54 +336,100 @@ pub struct InvoiceItem {
     pub line_total: String,
 }
 
+fn invoice_footer_lines(value: &str, max_chars: usize) -> Vec<String> {
+    let max_chars = max_chars.max(1);
+    let mut lines = Vec::new();
+    for paragraph in value.lines() {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + word.chars().count() + 1 > max_chars {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        if !line.is_empty() {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
 /// Facture professionnelle (A4 ou A5).
 pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<Vec<u8>> {
     let mut doc = PdfDoc::new(format);
     let w = doc.page_w;
     let m = doc.margin;
-    doc.rect(0.0, 0.0, w, 7.0, (0.04, 0.12, 0.36));
-    let identity_x = if let Some(logo) = data.logo {
-        doc.image(logo, m, 22.0, 54.0, 54.0)?;
-        m + 66.0
+    let accent = data.accent_color;
+    let accent_text = if 0.2126 * accent.0 + 0.7152 * accent.1 + 0.0722 * accent.2 > 0.5 {
+        (0.0, 0.0, 0.0)
+    } else {
+        (1.0, 1.0, 1.0)
+    };
+    doc.rect(0.0, 0.0, w, 7.0, accent);
+    let identity_x = if data.show_logo {
+        if let Some(logo) = data.logo {
+            doc.image(logo, m, 22.0, 54.0, 54.0)?;
+            m + 66.0
+        } else {
+            m
+        }
     } else {
         m
     };
     doc.set_y(30.0);
-    doc.text_color(identity_x, 17.0, true, data.store_name, (0.04, 0.12, 0.36));
+    doc.text_color(identity_x, 17.0, true, data.store_name, accent_text);
     let mut sy = 44.0;
-    if let Some(legal_name) = data.legal_name.filter(|value| !value.trim().is_empty()) {
-        doc.set_y(sy);
-        doc.text(identity_x, 9.0, true, legal_name);
-        sy += 12.0;
+    if data.show_legal_info {
+        if let Some(legal_name) = data.legal_name.filter(|value| !value.trim().is_empty()) {
+            doc.set_y(sy);
+            doc.text(identity_x, 9.0, true, legal_name);
+            sy += 12.0;
+        }
     }
-    for line in data
-        .store_lines
-        .iter()
-        .filter(|line| !line.trim().is_empty())
-        .take(4)
-    {
-        doc.set_y(sy);
-        doc.text(identity_x, 8.0, false, line);
-        sy += 11.0;
+    if data.show_store_contact {
+        for line in data
+            .store_lines
+            .iter()
+            .filter(|line| !line.trim().is_empty())
+            .take(4)
+        {
+            doc.set_y(sy);
+            doc.text(identity_x, 8.0, false, line);
+            sy += 11.0;
+        }
     }
+    let title_size = ((w - m - identity_x - 12.0) / doc.text_width(data.title, 1.0, true))
+        .min(20.0)
+        .max(8.0);
     doc.set_y(27.0);
-    doc.text_right(w - m, 20.0, true, "FACTURE");
+    doc.text_color(
+        w - m - doc.text_width(data.title, title_size, true),
+        title_size,
+        true,
+        data.title,
+        accent_text,
+    );
     doc.set_y(43.0);
     doc.text_right(w - m, 9.0, true, data.invoice_no);
     doc.set_y(59.0);
     doc.text_right(w - m, 8.0, false, &format!("Date : {}", data.date));
     doc.line(m, 88.0, w - m, 88.0);
     let mut legal_y = sy.max(98.0);
-    for line in data
-        .legal_lines
-        .iter()
-        .filter(|line| !line.trim().is_empty())
-    {
-        doc.set_y(legal_y);
-        doc.text(identity_x, 7.5, false, line);
-        legal_y += 10.0;
+    if data.show_legal_info {
+        for line in data
+            .legal_lines
+            .iter()
+            .filter(|line| !line.trim().is_empty())
+        {
+            doc.set_y(legal_y);
+            doc.text(identity_x, 7.5, false, line);
+            legal_y += 10.0;
+        }
     }
-    if data.legal_lines.iter().any(|line| !line.trim().is_empty()) {
+    if data.show_legal_info && data.legal_lines.iter().any(|line| !line.trim().is_empty()) {
         doc.line(m, legal_y + 3.0, w - m, legal_y + 3.0);
     }
     let customer_y = (legal_y + 20.0).max(117.0);
@@ -383,47 +438,60 @@ pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<V
     } else {
         52.0
     };
-    doc.rect(
-        m,
-        customer_y,
-        w - m * 2.0,
-        customer_height,
-        (0.95, 0.97, 0.99),
-    );
-    doc.rect(m, customer_y, 3.0, customer_height, (0.10, 0.55, 0.48));
-    doc.set_y(customer_y + 16.0);
-    doc.text(m + 13.0, 7.5, true, "FACTURER A");
-    if let Some(cust) = data.customer_name {
-        doc.set_y(customer_y + 32.0);
-        doc.text(m + 13.0, 11.0, true, cust);
-        let mut cy = customer_y + 43.0;
-        for line in &data.customer_lines {
-            doc.set_y(cy);
-            doc.text(m + 13.0, 8.0, false, line);
-            cy += 10.0;
+    if data.show_customer {
+        doc.rect(
+            m,
+            customer_y,
+            w - m * 2.0,
+            customer_height,
+            (0.95, 0.97, 0.99),
+        );
+        doc.rect(m, customer_y, 3.0, customer_height, accent);
+        doc.set_y(customer_y + 16.0);
+        doc.text(m + 13.0, 7.5, true, "FACTURER A");
+        if let Some(cust) = data.customer_name {
+            doc.set_y(customer_y + 32.0);
+            doc.text(m + 13.0, 11.0, true, cust);
+            let mut cy = customer_y + 43.0;
+            for line in &data.customer_lines {
+                doc.set_y(cy);
+                doc.text(m + 13.0, 8.0, false, line);
+                cy += 10.0;
+            }
+        } else {
+            doc.set_y(customer_y + 32.0);
+            doc.text(m + 13.0, 10.0, false, "Client comptant");
         }
-    } else {
-        doc.set_y(customer_y + 32.0);
-        doc.text(m + 13.0, 10.0, false, "Client comptant");
     }
     let table_x = m;
     let table_w = w - m * 2.0;
-    let widths = [0.39_f32, 0.09, 0.14, 0.11, 0.09, 0.18];
+    let mut columns = vec![("Désignation", 0.39_f32, 0)];
+    columns.push(("Qté", 0.09, 1));
+    columns.push(("P.U.", 0.14, 2));
+    if data.show_discount_column {
+        columns.push(("Remise", 0.11, 3));
+    }
+    if data.show_tax_column {
+        columns.push(("TVA", 0.09, 4));
+    }
+    columns.push(("Total", 0.18, 5));
+    let width_total: f32 = columns.iter().map(|column| column.1).sum();
     let mut col_x = vec![table_x];
-    for width in widths {
-        col_x.push(col_x.last().copied().unwrap_or(table_x) + table_w * width);
+    for (_, width, _) in &columns {
+        col_x.push(col_x.last().copied().unwrap_or(table_x) + table_w * width / width_total);
     }
     let draw_table_header = |doc: &mut PdfDoc, y: f32| {
-        doc.rect(table_x, y, table_w, 22.0, (0.04, 0.12, 0.36));
+        doc.rect(table_x, y, table_w, 22.0, accent);
         doc.set_y(y + 15.0);
-        for (index, label) in ["Désignation", "Qté", "P.U.", "Remise", "TVA", "Total"]
-            .iter()
-            .enumerate()
-        {
-            doc.text_color(col_x[index] + 4.0, 7.5, true, label, (1.0, 1.0, 1.0));
+        for (index, (label, _, _)) in columns.iter().enumerate() {
+            doc.text_color(col_x[index] + 4.0, 7.5, true, label, accent_text);
         }
     };
-    let mut y = customer_y + customer_height + 16.0;
+    let mut y = if data.show_customer {
+        customer_y + customer_height + 16.0
+    } else {
+        (legal_y + 20.0).max(117.0)
+    };
     draw_table_header(&mut doc, y);
     y += 22.0;
     let mut shade = false;
@@ -447,12 +515,17 @@ pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<V
             &item.tax,
             &item.line_total,
         ];
-        for (i, v) in values.iter().enumerate() {
+        for (i, (_, _, value_index)) in columns.iter().enumerate() {
             doc.set_y(y + 13.0);
             if i > 0 {
-                doc.text_right(col_x[i + 1] - 4.0, 7.5, i == 5, v);
+                doc.text_right(
+                    col_x[i + 1] - 4.0,
+                    7.5,
+                    *value_index == 5,
+                    values[*value_index],
+                );
             } else {
-                doc.text(col_x[i] + 4.0, 7.5, false, v);
+                doc.text(col_x[i] + 4.0, 7.5, false, values[*value_index]);
             }
         }
         y += 20.0;
@@ -493,19 +566,32 @@ pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<V
     ];
     for (label, value, strong) in rows {
         if strong {
-            doc.rect(tx - 8.0, y, w - m - tx + 8.0, 24.0, (0.91, 0.95, 0.98));
+            doc.rect(tx - 8.0, y, w - m - tx + 8.0, 24.0, accent);
         }
         doc.set_y(y + if strong { 16.0 } else { 13.0 });
-        doc.text(tx, if strong { 11.0 } else { 8.5 }, strong, label);
-        doc.text_right(w - m - 4.0, if strong { 11.0 } else { 8.5 }, strong, &value);
+        if strong {
+            doc.text_color(tx, 11.0, true, label, accent_text);
+            doc.text_color(
+                w - m - 4.0 - doc.text_width(&value, 11.0, true),
+                11.0,
+                true,
+                &value,
+                accent_text,
+            );
+        } else {
+            doc.text(tx, 8.5, false, label);
+            doc.text_right(w - m - 4.0, 8.5, false, &value);
+        }
         y += if strong { 30.0 } else { 19.0 };
     }
     let mut payment_summary_y = y + 4.0;
-    doc.set_y(payment_summary_y);
-    doc.text(m, 8.0, true, "PAIEMENT");
-    doc.set_y(payment_summary_y + 13.0);
-    doc.text(m, 8.0, false, data.payment_summary);
-    payment_summary_y += 30.0;
+    if data.show_payment {
+        doc.set_y(payment_summary_y);
+        doc.text(m, 8.0, true, "PAIEMENT");
+        doc.set_y(payment_summary_y + 13.0);
+        doc.text(m, 8.0, false, data.payment_summary);
+        payment_summary_y += 30.0;
+    }
     if data.credit_amount > 0 {
         doc.set_y(payment_summary_y);
         doc.text(m, 8.0, true, "SOLDE A REGLER");
@@ -528,9 +614,14 @@ pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<V
     if !data.footer.is_empty() {
         doc.set_y(doc.page_h - doc.margin - 14.0);
         doc.line(m, doc.y - 10.0, w - m, doc.y - 10.0);
-        for (index, line) in data.footer.lines().take(3).enumerate() {
+        let max_chars = ((w - m * 2.0) / 3.5).floor() as usize;
+        for (index, line) in invoice_footer_lines(data.footer, max_chars)
+            .into_iter()
+            .take(3)
+            .enumerate()
+        {
             doc.set_y(doc.page_h - doc.margin - 14.0 + index as f32 * 9.0);
-            doc.text_center(w / 2.0, 7.0, false, line);
+            doc.text_center(w / 2.0, 7.0, false, &line);
         }
     }
     doc.finish()
@@ -775,7 +866,7 @@ mod tests {
 
     #[test]
     fn test_pdf_invoice_produces_valid_bytes() {
-        let data = InvoiceData {
+        let mut data = InvoiceData {
             store_name: "Épicerie Test",
             store_lines: vec![
                 "Lot II M 12 Antananarivo".into(),
@@ -784,6 +875,15 @@ mod tests {
             legal_lines: vec!["NIF : 1000000001".into(), "STAT : 12345678".into()],
             legal_name: Some("SARL Epicerie Test"),
             logo: None,
+            title: "FACTURE PERSONNALISEE",
+            accent_color: (0.1, 0.2, 0.3),
+            show_logo: true,
+            show_store_contact: true,
+            show_legal_info: true,
+            show_customer: true,
+            show_payment: true,
+            show_tax_column: true,
+            show_discount_column: true,
             invoice_no: "FAC-2026-000001",
             date: "2026-06-15",
             customer_name: Some("Client Vola"),
@@ -823,11 +923,34 @@ mod tests {
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.contains("%%EOF"));
         assert!(text.contains("FAC-2026-000001"));
+        assert!(text.contains("FACTURE PERSONNALISEE"));
         assert!(text.contains("SOLDE A REGLER"));
         assert!(text.contains("2026-07-15"));
 
         let a4 = build_invoice_pdf(&data, PageFormat::A4).expect("PDF A4");
         assert!(String::from_utf8_lossy(&a4).contains("/MediaBox [0 0 595.44 841.68]"));
+
+        data.show_store_contact = false;
+        data.show_legal_info = false;
+        data.show_customer = false;
+        data.show_payment = false;
+        data.show_tax_column = false;
+        data.show_discount_column = false;
+        let customized = build_invoice_pdf(&data, PageFormat::A5).expect("custom invoice");
+        let text = String::from_utf8_lossy(&customized);
+        assert!(!text.contains("Lot II M 12"));
+        assert!(!text.contains("SARL Epicerie Test"));
+        assert!(!text.contains("NIF"));
+        assert!(!text.contains("Client Vola"));
+        assert!(!text.contains("PAIEMENT"));
+        assert_eq!(text.matches("Remise").count(), 1);
+        assert!(!text.contains("TVA"));
+    }
+
+    #[test]
+    fn invoice_footer_wraps_long_lines_to_page_width() {
+        let lines = invoice_footer_lines("une phrase de plusieurs mots à répartir", 16);
+        assert_eq!(lines, ["une phrase de", "plusieurs mots à", "répartir"]);
     }
 
     #[test]
@@ -899,6 +1022,15 @@ mod tests {
             store_lines: vec![],
             legal_lines: vec![],
             logo: Some(encoded_logo.get_ref()),
+            title: "FACTURE",
+            accent_color: (0.04, 0.12, 0.36),
+            show_logo: true,
+            show_store_contact: true,
+            show_legal_info: true,
+            show_customer: true,
+            show_payment: true,
+            show_tax_column: true,
+            show_discount_column: true,
             invoice_no: "FAC-1",
             date: "18/12/2026",
             customer_name: None,

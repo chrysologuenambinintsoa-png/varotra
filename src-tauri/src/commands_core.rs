@@ -12,7 +12,9 @@ fn ctx(state: &State<AppState>, token: &str) -> R<AuthContext> {
     Ok(state.session(token)?)
 }
 
-fn conn<'a>(state: &'a State<AppState>) -> R<parking_lot::MutexGuard<'a, Option<rusqlite::Connection>>> {
+fn conn<'a>(
+    state: &'a State<AppState>,
+) -> R<parking_lot::MutexGuard<'a, Option<rusqlite::Connection>>> {
     Ok(state.conn()?)
 }
 
@@ -24,7 +26,8 @@ fn conn<'a>(state: &'a State<AppState>) -> R<parking_lot::MutexGuard<'a, Option<
 pub fn boot_status(state: State<AppState>) -> R<serde_json::Value> {
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
-    let status = varotra_core::services::store::boot_status(c, &state.install(), &state.app_version)?;
+    let status =
+        varotra_core::services::store::boot_status(c, &state.install(), &state.app_version)?;
     Ok(serde_json::to_value(&status)
         .map_err(|e| crate::state::CommandError::from(format!("INTERNAL|{e}")))?)
 }
@@ -37,7 +40,10 @@ pub fn app_info(state: State<AppState>) -> R<serde_json::Value> {
         "installId": state.install(),
         "offline": true,
     });
-    info["dataDir"] = serde_json::json!(std::path::Path::new(&state.db_path()).parent().and_then(|p| p.to_str()).unwrap_or(""));
+    info["dataDir"] = serde_json::json!(std::path::Path::new(&state.db_path())
+        .parent()
+        .and_then(|p| p.to_str())
+        .unwrap_or(""));
     Ok(info)
 }
 
@@ -67,12 +73,23 @@ pub fn import_file(state: State<AppState>, source_path: String, kind: String) ->
     if !src.exists() {
         return Err("NOT_FOUND|fichier source introuvable".into());
     }
-    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("bin").to_lowercase();
-    let allowed = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "csv", "xlsx", "xls", "json"];
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("bin")
+        .to_lowercase();
+    let allowed = [
+        "png", "jpg", "jpeg", "gif", "webp", "pdf", "csv", "xlsx", "xls", "json",
+    ];
     if !allowed.contains(&ext.as_str()) {
         return Err("INVALID|type de fichier non pris en charge".into());
     }
-    let dest = dir.join(format!("{}-{}.{}", uuid::Uuid::new_v4().simple(), kind, ext));
+    let dest = dir.join(format!(
+        "{}-{}.{}",
+        uuid::Uuid::new_v4().simple(),
+        kind,
+        ext
+    ));
     std::fs::copy(src, &dest).map_err(|e| format!("INVALID|copie : {e}"))?;
     Ok(dest.to_string_lossy().to_string())
 }
@@ -101,15 +118,24 @@ pub fn read_file_b64(path: String) -> R<String> {
 pub fn open_path(path: String) -> R<()> {
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("explorer").arg(&path).spawn().map_err(|e| format!("INVALID|{e}"))?;
+        std::process::Command::new("explorer")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("INVALID|{e}"))?;
     }
     #[cfg(target_os = "linux")]
     {
-        std::process::Command::new("xdg-open").arg(&path).spawn().ok();
+        std::process::Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .ok();
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg(&path).spawn().map_err(|e| format!("INVALID|{e}"))?;
+        std::process::Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("INVALID|{e}"))?;
     }
     Ok(())
 }
@@ -134,16 +160,13 @@ pub async fn complete_setup(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let mut guard = state.db.lock();
-        let c = guard
-            .as_mut()
-            .ok_or_else(|| {
-                crate::state::CommandError::from(
-                    "DB_CLOSED|base de données fermée (restauration en cours ?)",
-                )
-            })?;
-        let setup: varotra_core::models::SetupPayload =
-            serde_json::from_value(payload)
-                .map_err(|e| crate::state::CommandError::from(format!("INVALID|{e}")))?;
+        let c = guard.as_mut().ok_or_else(|| {
+            crate::state::CommandError::from(
+                "DB_CLOSED|base de données fermée (restauration en cours ?)",
+            )
+        })?;
+        let setup: varotra_core::models::SetupPayload = serde_json::from_value(payload)
+            .map_err(|e| crate::state::CommandError::from(format!("INVALID|{e}")))?;
         let install = state.install();
         let result = varotra_core::services::store::complete_setup(c, &setup, &install)?;
         serde_json::to_value(&result)
@@ -161,12 +184,17 @@ pub fn update_store(state: State<AppState>, token: String, store: serde_json::Va
     auth::require(&ctx, "settings.manage").map_err(crate::state::err)?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
-    let update: varotra_core::models::StoreInfo = serde_json::from_value(store).map_err(|e| format!("INVALID|{e}"))?;
+    let update: varotra_core::models::StoreInfo =
+        serde_json::from_value(store).map_err(|e| format!("INVALID|{e}"))?;
     varotra_core::services::store::update_store(c, &update).map_err(crate::state::err)
 }
 
 fn require_store_admin(ctx: &AuthContext) -> R<()> {
-    if ctx.roles.iter().any(|role| role == "admin" || role == "owner") {
+    if ctx
+        .roles
+        .iter()
+        .any(|role| role == "admin" || role == "owner")
+    {
         Ok(())
     } else {
         Err("PERMISSION|administrateur ou propriétaire requis".into())
@@ -174,9 +202,9 @@ fn require_store_admin(ctx: &AuthContext) -> R<()> {
 }
 
 fn clear_imported_files(db_path: &str, include_logo: bool) -> R<()> {
-    let data_dir = std::path::Path::new(db_path)
-        .parent()
-        .ok_or_else(|| crate::state::CommandError::from("INVALID|dossier de données introuvable"))?;
+    let data_dir = std::path::Path::new(db_path).parent().ok_or_else(|| {
+        crate::state::CommandError::from("INVALID|dossier de données introuvable")
+    })?;
     let kinds = if include_logo {
         vec!["logo", "product", "receipt", "supplier-doc"]
     } else {
@@ -185,8 +213,11 @@ fn clear_imported_files(db_path: &str, include_logo: bool) -> R<()> {
     for kind in kinds {
         let dir = data_dir.join("files").join(kind);
         if dir.exists() {
-            std::fs::remove_dir_all(&dir)
-                .map_err(|e| crate::state::CommandError::from(format!("INVALID|suppression des fichiers {kind} : {e}")))?;
+            std::fs::remove_dir_all(&dir).map_err(|e| {
+                crate::state::CommandError::from(format!(
+                    "INVALID|suppression des fichiers {kind} : {e}"
+                ))
+            })?;
         }
     }
     Ok(())
@@ -215,15 +246,6 @@ pub fn delete_store_account(state: State<AppState>, token: String) -> R<()> {
     }
     state.sessions.lock().clear();
     clear_imported_files(&state.db_path(), true)
-}
-
-#[tauri::command]
-pub fn load_demo_data(state: State<AppState>, token: String) -> R<serde_json::Value> {
-    let ctx = ctx(&state, &token)?;
-    auth::require(&ctx, "settings.manage").map_err(crate::state::err)?;
-    let guard = conn(&state)?;
-    let c = guard.as_ref().unwrap();
-    varotra_core::services::demo::load_demo_data(c, &ctx.user_id).map_err(crate::state::err)
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +283,12 @@ pub fn me(state: State<AppState>, token: String) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub fn change_password(state: State<AppState>, token: String, target_user: Option<String>, new_password: String) -> R<()> {
+pub fn change_password(
+    state: State<AppState>,
+    token: String,
+    target_user: Option<String>,
+    new_password: String,
+) -> R<()> {
     let ctx = ctx(&state, &token)?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
@@ -270,7 +297,12 @@ pub fn change_password(state: State<AppState>, token: String, target_user: Optio
 }
 
 #[tauri::command]
-pub fn set_pin(state: State<AppState>, token: String, target_user: Option<String>, pin: String) -> R<()> {
+pub fn set_pin(
+    state: State<AppState>,
+    token: String,
+    target_user: Option<String>,
+    pin: String,
+) -> R<()> {
     let ctx = ctx(&state, &token)?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
@@ -279,7 +311,11 @@ pub fn set_pin(state: State<AppState>, token: String, target_user: Option<String
 }
 
 #[tauri::command]
-pub fn generate_recovery_code(state: State<AppState>, token: String, target_user: Option<String>) -> R<String> {
+pub fn generate_recovery_code(
+    state: State<AppState>,
+    token: String,
+    target_user: Option<String>,
+) -> R<String> {
     let ctx = ctx(&state, &token)?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
@@ -288,7 +324,12 @@ pub fn generate_recovery_code(state: State<AppState>, token: String, target_user
 }
 
 #[tauri::command]
-pub fn recover_admin(state: State<AppState>, username: String, recovery_code: String, new_password: String) -> R<()> {
+pub fn recover_admin(
+    state: State<AppState>,
+    username: String,
+    recovery_code: String,
+    new_password: String,
+) -> R<()> {
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
     auth::recover_admin(c, &username, &recovery_code, &new_password).map_err(crate::state::err)
@@ -320,11 +361,13 @@ pub fn permissions_list(state: State<AppState>, token: String) -> R<serde_json::
     let permissions = auth::list_permissions(guard.as_ref().unwrap())
         .map_err(crate::state::err)?
         .into_iter()
-        .map(|(code, module, description)| serde_json::json!({
-            "code": code,
-            "module": module,
-            "description": description,
-        }))
+        .map(|(code, module, description)| {
+            serde_json::json!({
+                "code": code,
+                "module": module,
+                "description": description,
+            })
+        })
         .collect::<Vec<_>>();
     Ok(serde_json::Value::Array(permissions))
 }
@@ -344,8 +387,15 @@ pub fn user_create(
     auth::create_user(
         guard.as_ref().unwrap(),
         &auth_ctx,
-        &auth::NewUser { username, full_name, password, pin, role_ids },
-    ).map_err(crate::state::err)
+        &auth::NewUser {
+            username,
+            full_name,
+            password,
+            pin,
+            role_ids,
+        },
+    )
+    .map_err(crate::state::err)
 }
 
 #[tauri::command]
@@ -379,22 +429,20 @@ pub fn user_active_set(
 }
 
 #[tauri::command]
-pub fn role_save(
-    state: State<AppState>,
-    token: String,
-    role: serde_json::Value,
-) -> R<String> {
+pub fn role_save(state: State<AppState>, token: String, role: serde_json::Value) -> R<String> {
     let auth_ctx = ctx(&state, &token)?;
-    let role: auth::RoleDef = serde_json::from_value(role)
-        .map_err(|e| format!("INVALID|{e}"))?;
+    let role: auth::RoleDef = serde_json::from_value(role).map_err(|e| format!("INVALID|{e}"))?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
     let affected_users = if let Some(role_id) = role.id.as_deref() {
-        let mut stmt = c.prepare("SELECT user_id FROM user_roles WHERE role_id=?1")
+        let mut stmt = c
+            .prepare("SELECT user_id FROM user_roles WHERE role_id=?1")
             .map_err(crate::state::err)?;
-        let rows = stmt.query_map([role_id], |row| row.get::<_, String>(0))
+        let rows = stmt
+            .query_map([role_id], |row| row.get::<_, String>(0))
             .map_err(crate::state::err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(crate::state::err)?
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(crate::state::err)?
     } else {
         Vec::new()
     };
@@ -409,12 +457,19 @@ pub fn role_save(
 pub fn sync_config_get(state: State<AppState>, token: String) -> R<serde_json::Value> {
     ctx(&state, &token)?;
     let guard = conn(&state)?;
-    serde_json::to_value(varotra_core::services::sync::config(guard.as_ref().unwrap()).map_err(crate::state::err)?)
-        .map_err(|e| format!("INTERNAL|{e}").into())
+    serde_json::to_value(
+        varotra_core::services::sync::config(guard.as_ref().unwrap()).map_err(crate::state::err)?,
+    )
+    .map_err(|e| format!("INTERNAL|{e}").into())
 }
 
 #[tauri::command]
-pub fn sync_configure(state: State<AppState>, token: String, store_id: String, device_id: String) -> R<()> {
+pub fn sync_configure(
+    state: State<AppState>,
+    token: String,
+    store_id: String,
+    device_id: String,
+) -> R<()> {
     let auth_ctx = ctx(&state, &token)?;
     auth::require(&auth_ctx, "employees.manage").map_err(crate::state::err)?;
     let mut guard = conn(&state)?;
@@ -463,7 +518,15 @@ pub fn device_profile_clear(state: State<AppState>) -> R<()> {
 #[tauri::command]
 pub fn device_role_apply(state: State<AppState>, token: String) -> R<serde_json::Value> {
     let context = state.apply_terminal_role_to_session(&token)?;
-    serde_json::to_value(context).map_err(|error| format!("INTERNAL|contexte terminal : {error}").into())
+    serde_json::to_value(context)
+        .map_err(|error| format!("INTERNAL|contexte terminal : {error}").into())
+}
+
+#[tauri::command]
+pub fn device_role_bypass(state: State<AppState>, token: String) -> R<serde_json::Value> {
+    let context = state.bypass_terminal_role_for_session(&token)?;
+    serde_json::to_value(context)
+        .map_err(|error| format!("INTERNAL|contexte administrateur : {error}").into())
 }
 
 #[tauri::command]
@@ -486,14 +549,19 @@ fn validate_device_profile(profile: &serde_json::Value) -> R<()> {
             .split('.')
             .try_fold(profile, |node, key| node.get(key))
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| crate::state::CommandError::from("INVALID|identifiant appareil ou magasin manquant"))?;
-        uuid::Uuid::parse_str(value)
-            .map_err(|_| crate::state::CommandError::from("INVALID|identifiant appareil ou magasin invalide"))?;
+            .ok_or_else(|| {
+                crate::state::CommandError::from("INVALID|identifiant appareil ou magasin manquant")
+            })?;
+        uuid::Uuid::parse_str(value).map_err(|_| {
+            crate::state::CommandError::from("INVALID|identifiant appareil ou magasin invalide")
+        })?;
     }
     let permissions = profile
         .pointer("/role/permissions")
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| crate::state::CommandError::from("INVALID|permissions du rôle terminal manquantes"))?;
+        .ok_or_else(|| {
+            crate::state::CommandError::from("INVALID|permissions du rôle terminal manquantes")
+        })?;
     if permissions.len() > 128
         || permissions.iter().any(|permission| {
             permission
@@ -555,11 +623,9 @@ pub fn sync_apply_remote(
 ) -> R<serde_json::Value> {
     ctx(&state, &token)?;
     let mut guard = conn(&state)?;
-    let result = varotra_core::services::sync::apply_remote(
-        guard.as_mut().unwrap(),
-        &events,
-        next_cursor,
-    ).map_err(crate::state::err)?;
+    let result =
+        varotra_core::services::sync::apply_remote(guard.as_mut().unwrap(), &events, next_cursor)
+            .map_err(crate::state::err)?;
     serde_json::to_value(result).map_err(|error| format!("INTERNAL|{error}").into())
 }
 
@@ -586,15 +652,18 @@ pub fn sync_local_conflict_resolve(
         guard.as_mut().unwrap(),
         conflict_id,
         &choice,
-    ).map_err(crate::state::err)
+    )
+    .map_err(crate::state::err)
 }
 
 #[tauri::command]
 pub fn sync_stats(state: State<AppState>, token: String) -> R<serde_json::Value> {
     ctx(&state, &token)?;
     let guard = conn(&state)?;
-    serde_json::to_value(varotra_core::services::sync::stats(guard.as_ref().unwrap()).map_err(crate::state::err)?)
-        .map_err(|e| format!("INTERNAL|{e}").into())
+    serde_json::to_value(
+        varotra_core::services::sync::stats(guard.as_ref().unwrap()).map_err(crate::state::err)?,
+    )
+    .map_err(|e| format!("INTERNAL|{e}").into())
 }
 
 // ---------------------------------------------------------------------------
@@ -613,7 +682,13 @@ pub fn license_status(state: State<AppState>) -> R<serde_json::Value> {
 pub fn license_activate(state: State<AppState>, token_payload: String) -> R<serde_json::Value> {
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
-    let status = varotra_core::licensing::activate(c, &varotra_core::licensing::ActivateInput { token: token_payload }, &state.install())?;
+    let status = varotra_core::licensing::activate(
+        c,
+        &varotra_core::licensing::ActivateInput {
+            token: token_payload,
+        },
+        &state.install(),
+    )?;
     Ok(serde_json::to_value(&status).unwrap())
 }
 
@@ -621,8 +696,7 @@ pub fn license_activate(state: State<AppState>, token_payload: String) -> R<serd
 pub fn license_cloud_entitlement_token(state: State<AppState>) -> R<Option<String>> {
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
-    varotra_core::licensing::cloud_entitlement_token(c, &state.install())
-        .map_err(crate::state::err)
+    varotra_core::licensing::cloud_entitlement_token(c, &state.install()).map_err(crate::state::err)
 }
 
 #[tauri::command]
@@ -712,7 +786,8 @@ pub fn tax_save(state: State<AppState>, token: String, tax: serde_json::Value) -
     auth::require(&ctx, "settings.manage").map_err(crate::state::err)?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
-    let t: varotra_core::services::settings::TaxRate = serde_json::from_value(tax).map_err(|e| format!("INVALID|{e}"))?;
+    let t: varotra_core::services::settings::TaxRate =
+        serde_json::from_value(tax).map_err(|e| format!("INVALID|{e}"))?;
     varotra_core::services::settings::save_tax(c, &t).map_err(crate::state::err)
 }
 
@@ -725,12 +800,17 @@ pub fn payment_modes_list(state: State<AppState>) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub fn payment_mode_save(state: State<AppState>, token: String, mode: serde_json::Value) -> R<String> {
+pub fn payment_mode_save(
+    state: State<AppState>,
+    token: String,
+    mode: serde_json::Value,
+) -> R<String> {
     let ctx = ctx(&state, &token)?;
     auth::require(&ctx, "settings.manage").map_err(crate::state::err)?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
-    let m: varotra_core::services::settings::PaymentMode = serde_json::from_value(mode).map_err(|e| format!("INVALID|{e}"))?;
+    let m: varotra_core::services::settings::PaymentMode =
+        serde_json::from_value(mode).map_err(|e| format!("INVALID|{e}"))?;
     varotra_core::services::settings::save_payment_mode(c, &m).map_err(crate::state::err)
 }
 
@@ -743,7 +823,11 @@ pub fn expense_categories_list(state: State<AppState>) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub fn expense_category_save(state: State<AppState>, token: String, category: serde_json::Value) -> R<String> {
+pub fn expense_category_save(
+    state: State<AppState>,
+    token: String,
+    category: serde_json::Value,
+) -> R<String> {
     let ctx = ctx(&state, &token)?;
     auth::require(&ctx, "settings.manage").map_err(crate::state::err)?;
     let guard = conn(&state)?;
@@ -767,7 +851,8 @@ pub fn unit_save(state: State<AppState>, token: String, unit: serde_json::Value)
     auth::require(&ctx, "settings.manage").map_err(crate::state::err)?;
     let guard = conn(&state)?;
     let c = guard.as_ref().unwrap();
-    let u: varotra_core::services::settings::Unit = serde_json::from_value(unit).map_err(|e| format!("INVALID|{e}"))?;
+    let u: varotra_core::services::settings::Unit =
+        serde_json::from_value(unit).map_err(|e| format!("INVALID|{e}"))?;
     varotra_core::services::settings::save_unit(c, &u).map_err(crate::state::err)
 }
 

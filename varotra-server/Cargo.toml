@@ -1,7 +1,7 @@
 [package]
 name = "varotra-server"
-version = "1.0.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 description = "VAROTRA — serveur central SaaS (Axum + SQLx/PostgreSQL) : authentification, magasins, memberships, invitations, appareils, licences hybrides"
 
 [dependencies]

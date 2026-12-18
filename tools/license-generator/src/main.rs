@@ -28,7 +28,9 @@ fn read_key_file(path: &str) -> anyhow_lite::Result<SigningKey> {
     let bytes = b64()
         .decode(raw.trim())
         .map_err(|e| format!("clé base64 invalide : {e}"))?;
-    let arr: [u8; 32] = bytes.try_into().map_err(|_| "clé privée : 32 octets attendus")?;
+    let arr: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| "clé privée : 32 octets attendus")?;
     Ok(SigningKey::from_bytes(&arr))
 }
 
@@ -153,16 +155,31 @@ fn keygen(out_dir: &str) -> anyhow_lite::Result<()> {
 
 fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Result<()> {
     let key_path = args.get("key").ok_or("paramètre --key requis")?;
-    let licensee = args.get("licensee").filter(|s| !s.is_empty()).ok_or("paramètre --licensee requis")?;
-    let ltype = args.get("type").map(|s| s.as_str()).ok_or("paramètre --type requis")?;
+    let licensee = args
+        .get("licensee")
+        .filter(|s| !s.is_empty())
+        .ok_or("paramètre --licensee requis")?;
+    let ltype = args
+        .get("type")
+        .map(|s| s.as_str())
+        .ok_or("paramètre --type requis")?;
     if !["perpetual", "term", "demo"].contains(&ltype) {
         return Err("type : perpetual | term | demo".into());
     }
-    let edition = args.get("edition").cloned().unwrap_or_else(|| "Standard".into());
+    let edition = args
+        .get("edition")
+        .cloned()
+        .unwrap_or_else(|| "Standard".into());
     let days: Option<i64> = args.get("days").and_then(|d| d.parse().ok());
     let install_id = args.get("install-id").filter(|s| !s.is_empty()).cloned();
-    let cloud_plan = args.get("cloud-plan").filter(|plan| !plan.is_empty()).cloned();
-    let output = args.get("output").cloned().unwrap_or_else(|| "license.lic".into());
+    let cloud_plan = args
+        .get("cloud-plan")
+        .filter(|plan| !plan.is_empty())
+        .cloned();
+    let output = args
+        .get("output")
+        .cloned()
+        .unwrap_or_else(|| "license.lic".into());
     let format = args.get("format").cloned().unwrap_or_else(|| "file".into());
     if !["file", "token", "activation"].contains(&format.as_str()) {
         return Err("format : file | token | activation".into());
@@ -182,7 +199,11 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
 
     let signing = read_key_file(key_path)?;
     let now = chrono::Utc::now();
-    let expires_at = days.map(|d| (now + chrono::Duration::days(d)).format("%Y-%m-%d").to_string());
+    let expires_at = days.map(|d| {
+        (now + chrono::Duration::days(d))
+            .format("%Y-%m-%d")
+            .to_string()
+    });
     let expires_display = expires_at.clone();
     let payload = Payload {
         product: "VAROTRA".into(),
@@ -192,12 +213,22 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
         install_id,
         issued_at: now.format("%Y-%m-%d").to_string(),
         expires_at,
-        features: vec!["pos".into(), "inventory".into(), "accounting".into(), "reports".into()],
+        features: vec![
+            "pos".into(),
+            "inventory".into(),
+            "accounting".into(),
+            "reports".into(),
+        ],
         cloud_plan,
     };
-    let payload_bytes = serde_json::to_vec_pretty(&payload).map_err(|e| format!("payload : {e}"))?;
+    let payload_bytes =
+        serde_json::to_vec_pretty(&payload).map_err(|e| format!("payload : {e}"))?;
     let signature = signing.sign(&payload_bytes);
-    let token = format!("{}.{}", b64().encode(&payload_bytes), b64().encode(signature.to_bytes()));
+    let token = format!(
+        "{}.{}",
+        b64().encode(&payload_bytes),
+        b64().encode(signature.to_bytes())
+    );
 
     match format.as_str() {
         "token" => {
@@ -211,8 +242,13 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
                 "activationCode": activation_code,
                 "token": token,
             });
-            let pretty = serde_json::to_string_pretty(&bundle).map_err(|e| format!("JSON : {e}"))?;
-            let final_path = if output.ends_with(".json") { output.clone() } else { format!("{output}.json") };
+            let pretty =
+                serde_json::to_string_pretty(&bundle).map_err(|e| format!("JSON : {e}"))?;
+            let final_path = if output.ends_with(".json") {
+                output.clone()
+            } else {
+                format!("{output}.json")
+            };
             std::fs::write(&final_path, pretty).map_err(|e| format!("écriture : {e}"))?;
             println!("Clé d'activation : {activation_code}");
             println!("Fichier d'enregistrement éditeur : {final_path}");
@@ -226,7 +262,11 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
                 "payload": payload,
             });
             let pretty = serde_json::to_string_pretty(&lic).map_err(|e| format!("JSON : {e}"))?;
-            let final_path = if output.ends_with(".lic") { output } else { format!("{output}.lic") };
+            let final_path = if output.ends_with(".lic") {
+                output
+            } else {
+                format!("{output}.lic")
+            };
             std::fs::write(&final_path, pretty).map_err(|e| format!("écriture : {e}"))?;
             println!("Fichier de licence écrit : {final_path}");
             println!("Chargez ce fichier dans VAROTRA → Licences → Activer.");
@@ -234,7 +274,10 @@ fn generate(args: &std::collections::HashMap<String, String>) -> anyhow_lite::Re
     }
     println!("Bénéficiaire : {licensee}");
     if let Some(d) = days {
-        println!("Validité     : {d} jours (jusqu'au {})", expires_display.unwrap_or_default());
+        println!(
+            "Validité     : {d} jours (jusqu'au {})",
+            expires_display.unwrap_or_default()
+        );
     } else {
         println!("Validité     : permanente");
     }
@@ -248,7 +291,13 @@ fn generate_activation_code() -> String {
     let raw: String = (0..16)
         .map(|_| alphabet[distribution.sample(&mut rng)] as char)
         .collect();
-    format!("{}-{}-{}-{}", &raw[..4], &raw[4..8], &raw[8..12], &raw[12..16])
+    format!(
+        "{}-{}-{}-{}",
+        &raw[..4],
+        &raw[4..8],
+        &raw[8..12],
+        &raw[12..16]
+    )
 }
 
 #[cfg(test)]
