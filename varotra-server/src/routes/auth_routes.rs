@@ -141,10 +141,11 @@ pub async fn register(
     let phone = opt_trim(req.phone);
     let user_id = Uuid::new_v4();
     let now = Utc::now();
-    sqlx::query(
+    let result = sqlx::query(
         "INSERT INTO account_users \
          (id, email, phone, password_hash, full_name, account_type, is_active, failed_attempts, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, 'user', TRUE, 0, $6, $6)",
+         VALUES ($1, $2, $3, $4, $5, 'user', TRUE, 0, $6, $6) \
+         ON CONFLICT (email) DO NOTHING",
     )
     .bind(user_id)
     .bind(&email)
@@ -154,6 +155,9 @@ pub async fn register(
     .bind(now)
     .execute(&state.pool)
     .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::Conflict("email déjà utilisé".to_string()));
+    }
     Ok((
         StatusCode::CREATED,
         Json(UserDto {

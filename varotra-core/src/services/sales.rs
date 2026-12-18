@@ -40,6 +40,8 @@ pub struct NewSaleInput {
     pub warehouse_id: String,
     pub register_id: Option<String>,
     pub customer_id: Option<String>,
+    #[serde(default)]
+    pub allow_credit: bool,
     pub items: Vec<SaleItemInput>,
     pub payments: Vec<PaymentInput>,
     pub note: Option<String>,
@@ -60,6 +62,7 @@ pub struct SaleResult {
     pub paid_total: i64,
     pub change_due: i64,
     pub credit_added: i64,
+    pub credit_due_date: Option<String>,
     pub cost_total: i64,
 }
 
@@ -271,17 +274,22 @@ pub fn create_sale(
     let change_due = (paid_total - total).max(0);
     let credit_added = (total - allocated_total).max(0);
 
-    // Crédit client : client requis + limite vérifiée
-    if credit_added > 0 {
+    // Crédit client : action explicite, client requis et limite vérifiée.
+    let credit_days = if credit_added > 0 {
+        if !input.allow_credit {
+            return Err(CoreError::PermissionDenied(
+                "activez le bouton crédit pour enregistrer un solde client".to_string(),
+            ));
+        }
         let customer = input.customer_id.as_ref().ok_or_else(|| {
             CoreError::Invalid(
                 "montant insuffisant — sélectionnez un client pour une vente à crédit".into(),
             )
         })?;
-        let (balance, limit): (i64, i64) = tx.query_row(
-            "SELECT balance, credit_limit FROM customers WHERE id=?1",
+        let (balance, limit, credit_days): (i64, i64, i64) = tx.query_row(
+            "SELECT balance, credit_limit, credit_days FROM customers WHERE id=?1",
             [customer],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         if limit <= 0 {
             return Err(CoreError::PermissionDenied(
@@ -296,23 +304,27 @@ pub fn create_sale(
                 money::format_minor(limit, 0)
             )));
         }
-    }
+        Some(credit_days)
+    } else {
+        None
+    };
 
     // Enregistrement de la vente
     let now = util::now_iso();
+    let credit_due_date = credit_days.map(|days| util::add_days(&util::date_of(&now), days));
     let (sale_no, _) = util::next_sequence(tx, store_id, "sale", "VTE")?;
     let sale_id = util::new_id();
     tx.execute(
         "INSERT INTO sales (id, sale_no, register_id, session_id, warehouse_id, customer_id, user_id, status,
              sale_date, subtotal_ht, discount_total, tax_total, total, total_currency, cost_total,
-             exchange_rate_scaled, note, created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,'completed',?8,?9,?10,?11,?12,'MGA',?13,1000000,?14,?15)",
+             exchange_rate_scaled, note, credit_due_date, created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,'completed',?8,?9,?10,?11,?12,'MGA',?13,1000000,?14,?15,?16)",
         rusqlite::params![
             sale_id, sale_no, input.register_id, input.register_id.as_deref().and_then(|rid| {
                 tx.query_row("SELECT id FROM cash_sessions WHERE register_id=?1 AND status='open'", [rid], |r| r.get::<_, String>(0)).ok()
             }),
             input.warehouse_id, input.customer_id, user_id, util::date_of(&now),
-            subtotal_ht, discount_total, tax_total, total, cogs_total, input.note, now
+            subtotal_ht, discount_total, tax_total, total, cogs_total, input.note, credit_due_date, now
         ],
     )?;
 
@@ -486,6 +498,7 @@ pub fn create_sale(
         paid_total,
         change_due,
         credit_added,
+        credit_due_date,
         cost_total: cogs_total,
     })
 }
@@ -981,7 +994,10 @@ pub fn get_sale(conn: &Connection, sale_id: &str) -> CoreResult<serde_json::Valu
     let sale = conn.query_row(
         "SELECT s.id, s.sale_no, s.sale_date, s.created_at, s.subtotal_ht, s.discount_total, s.tax_total,
                 s.total, s.status, s.cost_total, s.note, s.warehouse_id, s.customer_id, c.name,
-                s.user_id, u.full_name, s.register_id, s.session_id
+                s.user_id, u.full_name, s.register_id, s.session_id, s.credit_due_date,
+                MAX(0, s.total
+                    - COALESCE((SELECT SUM(sp.amount_main) FROM sale_payments sp WHERE sp.sale_id=s.id),0)
+                    - COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.sale_id=s.id),0))
          FROM sales s
          LEFT JOIN customers c ON c.id=s.customer_id
          LEFT JOIN users u ON u.id=s.user_id
@@ -1007,6 +1023,8 @@ pub fn get_sale(conn: &Connection, sale_id: &str) -> CoreResult<serde_json::Valu
                 "userName": r.get::<_, Option<String>>(15)?,
                 "registerId": r.get::<_, Option<String>>(16)?,
                 "sessionId": r.get::<_, Option<String>>(17)?,
+                "creditDueDate": r.get::<_, Option<String>>(18)?,
+                "creditAmount": r.get::<_, i64>(19)?,
             }))
         },
     )?;

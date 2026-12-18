@@ -56,6 +56,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0013_mobile_money_providers",
         include_str!("../../database/migrations/0013_mobile_money_providers.sql"),
     ),
+    (
+        "0014_customer_credit_terms",
+        include_str!("../../database/migrations/0014_customer_credit_terms.sql"),
+    ),
 ];
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> CoreResult<bool> {

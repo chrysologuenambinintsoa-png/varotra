@@ -16,6 +16,7 @@ import { platformAlerts, revenueTrend } from "@/services/platform-metrics";
 import { useApp, useSession } from "@/stores/app";
 import { requestSyncNow, useSyncStatus } from "@/services/sync-runtime";
 import { OrganizationManagement } from "@/modules/platform/OrganizationManagement";
+import { isPlatformNetworkError, platformErrorMessage } from "@/modules/platform/errors";
 
 /** Client cloud partagé de la session (jetons persistés dans localStorage). */
 let sharedClient: CloudClient | null = null;
@@ -33,38 +34,98 @@ export function PlatformModule() {
   const [compta, setCompta] = useState<ConsolidatedComptaDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [periodsFor, setPeriodsFor] = useState<StoreSummaryDto | null>(null);
+  const [connectionUnavailable, setConnectionUnavailable] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    () => typeof navigator === "undefined" || navigator.onLine,
+  );
 
-  const load = async (c: CloudClient) => {
+  const load = useCallback(async (c: CloudClient) => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
     setLoading(true);
     try {
       const stores = await c.api.listStores();
       if (stores.length === 0) {
         setSummary(null);
         setCompta(null);
+        setConnectionUnavailable(false);
         return;
       }
       const [s, co] = await Promise.all([c.api.ownerStoresSummary(30), c.api.comptaConsolidated(12)]);
       setSummary(s);
       setCompta(co);
+      setConnectionUnavailable(false);
     } catch (e) {
-      toastError((e as Error).message);
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setIsOnline(false);
+      } else if (isPlatformNetworkError(e)) {
+        setConnectionUnavailable(true);
+      } else {
+        toastError(platformErrorMessage(e, t("platform.connectionError")));
+      }
     } finally {
       setLoading(false);
     }
-  };
+  }, [t]);
 
   useEffect(() => {
-    const c = connectedClient();
-    if (c) void load(c);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const handleOnline = () => {
+      setConnectionUnavailable(false);
+      setIsOnline(true);
+    };
+    const handleOffline = () => {
+      setConnectionUnavailable(false);
+      setIsOnline(false);
+      setLoading(false);
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, []);
+
+  useEffect(() => {
+    if (client && isOnline) void load(client);
+  }, [client, isOnline, load]);
+
+  if (!isOnline || connectionUnavailable) {
+    const isBrowserOffline = !isOnline;
+    return (
+      <div className="dashboard platform-dashboard">
+        <header className="dashboard-hero">
+          <div className="dashboard-hero-copy">
+            <h1>{t("platform.ownerTitle")}</h1>
+          </div>
+        </header>
+        <section className="platform-offline-notice" role="status" aria-live="polite">
+          <div className="platform-offline-icon">
+            <FontAwesomeIcon icon={Icons.offlineCopy} />
+          </div>
+          <div className="platform-offline-copy">
+            <h2>{t(isBrowserOffline ? "platform.offlineTitle" : "platform.serverUnavailableTitle")}</h2>
+            <p>{t(isBrowserOffline ? "platform.offlineDescription" : "platform.serverUnavailableDescription")}</p>
+          </div>
+          <Badge tone="amber">{t(isBrowserOffline ? "platform.offlineBadge" : "platform.serverUnavailableBadge")}</Badge>
+          {!isBrowserOffline && client && (
+            <div className="platform-offline-actions">
+              <button className="btn ghost sm" type="button" onClick={() => void load(client)} disabled={loading}>
+                <FontAwesomeIcon icon={Icons.restore} />
+                {loading ? t("common.loading") : t("platform.retryConnection")}
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   if (!client) {
     return (
-      <div className="dashboard">
+      <div className="dashboard platform-dashboard">
         <PlatformSystemOverview
           client={null}
-          onConnected={(c) => { sharedClient = c; setClient(c); void load(c); }}
+          onConnected={(c) => { sharedClient = c; setClient(c); }}
         />
         <OfflineStoreCopies client={null} />
       </div>
@@ -75,8 +136,7 @@ export function PlatformModule() {
   const alerts = summary ? platformAlerts(summary) : [];
 
   return (
-    <div className="dashboard">
-      <PlatformSystemOverview client={client} />
+    <div className="dashboard platform-dashboard">
       <header className="dashboard-hero">
         <div className="dashboard-hero-copy">
           <h1>{t("platform.ownerTitle")}</h1>
@@ -89,12 +149,13 @@ export function PlatformModule() {
           try {
             await client.api.logout();
           } catch (e) {
-            toastError((e as Error).message);
+            toastError(platformErrorMessage(e, t("platform.connectionError")));
           } finally {
             client.tokens = null;
             client.saveTokens(localStorage);
             localStorage.removeItem(CLOUD_BASE_URL_KEY);
             sharedClient = null;
+            window.dispatchEvent(new Event("varotra:cloud-owner-connected"));
             setClient(null);
             setSummary(null);
             setCompta(null);
@@ -104,14 +165,12 @@ export function PlatformModule() {
         </button>
       </header>
 
-      <CloudSyncLinkPanel client={client} />
-      <OrganizationManagement client={client} />
-      <OfflineStoreCopies client={client} />
+      <PlatformSystemOverview client={client} />
 
       {loading && <Spinner lg label={t("common.loading")} />}
 
       {!loading && summary && (
-        <>
+        <div className="platform-summary">
           <div className="dashboard-kpis-primary">
             <Kpi icon="moneyBills" tone="icon-green" label={t("platform.revenue30d")} value={String(summary.total_revenue)} />
             <Kpi icon="pos" tone="icon-navy" label={t("platform.sales30d")} value={String(summary.total_sales_count)} />
@@ -182,8 +241,18 @@ export function PlatformModule() {
               </div>
             </div>
           </div>
-        </>
+        </div>
       )}
+
+      <div className="platform-management-grid">
+        <div className="platform-management-primary">
+          <OrganizationManagement client={client} />
+        </div>
+        <div className="platform-management-sidebar">
+          <CloudSyncLinkPanel client={client} />
+        </div>
+      </div>
+      <OfflineStoreCopies client={client} />
 
       {periodsFor && client && (
         <PeriodsModal
@@ -247,7 +316,7 @@ function PlatformSystemOverview(props: { client: CloudClient | null; onConnected
           const remoteDevices = await props.client.api.listDevices(config.storeId);
           nextDevices = remoteDevices.map(toPlatformDeviceRow);
         } catch (e) {
-          setDeviceError((e as Error).message);
+          setDeviceError(platformErrorMessage(e, t("platform.connectionError")));
         }
       }
       if (nextDevices.length === 0 && config.deviceId) {
@@ -261,7 +330,7 @@ function PlatformSystemOverview(props: { client: CloudClient | null; onConnected
       }
       setDevices(nextDevices);
     } catch (e) {
-      setError((e as Error).message);
+      setError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setLoading(false);
     }
@@ -421,18 +490,51 @@ function PlatformServiceRow(props: { label: string; value: string; tone: "green"
   );
 }
 
+const OFFLINE_COPY_DOMAINS = [
+  { id: "registers", entityTypes: ["cash_registers", "cash_sessions", "register_session", "cash_movements", "cash_movement"] },
+  { id: "stock", entityTypes: ["products", "product_variants", "warehouses", "stock_levels", "stock_lots", "stock_movements", "stock_movement"] },
+  { id: "sales", entityTypes: ["sales", "sale", "sale_items", "sale_payments", "refunds", "refund_items"] },
+  { id: "purchases", entityTypes: ["purchase_orders", "purchase_items", "goods_receipts", "goods_receipt_items", "supplier_payments"] },
+  { id: "accounting", entityTypes: ["accounting_accounts", "accounting_journals", "accounting_periods", "accounting_entries", "accounting_entry_lines"] },
+  { id: "customers", entityTypes: ["customers", "customer_payments"] },
+  { id: "suppliers", entityTypes: ["suppliers", "supplier_payments"] },
+] as const;
+
+function formatOfflineCopyValue(value: unknown, affirmative: string, negative: string): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "number") return value.toLocaleString();
+  if (typeof value === "boolean") return value ? affirmative : negative;
+  if (typeof value === "string") return value;
+  return JSON.stringify(value);
+}
+
 function OfflineStoreCopies(props: { client: CloudClient | null }) {
   const { t } = useTranslation();
   const session = useSession();
   const [copies, setCopies] = useState<OfflineStoreCopy[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState("");
   const [types, setTypes] = useState<Array<{ entityType: string; count: number }>>([]);
+  const [selectedDomain, setSelectedDomain] = useState<string>("registers");
   const [selectedType, setSelectedType] = useState("");
+  const [query, setQuery] = useState("");
   const [entities, setEntities] = useState<OfflineStoreCopyEntity[]>([]);
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const syncing = useRef(false);
+  const activeDomain = OFFLINE_COPY_DOMAINS.find((domain) => domain.id === selectedDomain) ?? OFFLINE_COPY_DOMAINS[0];
+  const domainTypes = types.filter((item) => (activeDomain.entityTypes as readonly string[]).includes(item.entityType));
+  const effectiveType = domainTypes.some((item) => item.entityType === selectedType)
+    ? selectedType
+    : domainTypes[0]?.entityType ?? "";
+  const visibleEntities = entities.filter((entity) =>
+    !query.trim() || `${entity.entityType} ${entity.entityId} ${JSON.stringify(entity.payload)}`
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase()),
+  );
+  const entityFields = Array.from(new Set(visibleEntities.flatMap((entity) => Object.keys(entity.payload))))
+    .filter((key) => !["_sync_pk", "id", "created_at", "updated_at"].includes(key))
+    .slice(0, 8);
 
   useEffect(() => {
     let active = true;
@@ -445,9 +547,9 @@ function OfflineStoreCopies(props: { client: CloudClient | null }) {
           stored.some((copy) => copy.storeId === current) ? current : stored[0]?.storeId ?? "",
         );
       })
-      .catch((e) => { if (active) setError((e as Error).message); });
+      .catch((e) => { if (active) setError(platformErrorMessage(e, t("platform.connectionError"))); });
     return () => { active = false; };
-  }, [session.token]);
+  }, [session.token, t]);
 
   useEffect(() => {
     let active = true;
@@ -460,32 +562,31 @@ function OfflineStoreCopies(props: { client: CloudClient | null }) {
       .then((nextTypes) => {
         if (!active) return;
         setTypes(nextTypes);
-        if (!nextTypes.some((item) => item.entityType === selectedType)) setSelectedType("");
       })
-      .catch((e) => { if (active) setError((e as Error).message); });
+      .catch((e) => { if (active) setError(platformErrorMessage(e, t("platform.connectionError"))); });
     return () => { active = false; };
-  }, [session.token, selectedStoreId, selectedType, copies]);
+  }, [session.token, selectedStoreId, copies, t]);
 
   useEffect(() => {
     let active = true;
-    if (!session.token || !selectedStoreId) {
-      setEntities([]);
+    setEntities([]);
+    if (!session.token || !selectedStoreId || !effectiveType) {
       return;
     }
     void api.offlineStoreCopyEntities(
       session.token,
       selectedStoreId,
-      selectedType || null,
+      effectiveType,
       offset,
       100,
     )
       .then((rows) => { if (active) setEntities(rows); })
-      .catch((e) => { if (active) setError((e as Error).message); });
+      .catch((e) => { if (active) setError(platformErrorMessage(e, t("platform.connectionError"))); });
     return () => { active = false; };
-  }, [session.token, selectedStoreId, selectedType, offset, copies]);
+  }, [session.token, selectedStoreId, effectiveType, offset, copies, t]);
 
   const synchronize = useCallback(async () => {
-    if (!session.token || !props.client || syncing.current) return;
+    if (!session.token || !props.client || syncing.current || !navigator.onLine) return;
     syncing.current = true;
     setBusy(true);
     setError(null);
@@ -512,12 +613,12 @@ function OfflineStoreCopies(props: { client: CloudClient | null }) {
       }
       setCopies(updated);
     } catch (e) {
-      setError((e as Error).message);
+      setError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       syncing.current = false;
       setBusy(false);
     }
-  }, [props.client, session.token]);
+  }, [props.client, session.token, t]);
 
   useEffect(() => {
     if (!props.client || !session.token) return;
@@ -533,7 +634,7 @@ function OfflineStoreCopies(props: { client: CloudClient | null }) {
   const selectedCopy = copies.find((copy) => copy.storeId === selectedStoreId);
 
   return (
-    <section className="card platform-workspace-card platform-workspace-offline" aria-labelledby="offline-copies-title">
+    <section className="card platform-workspace-card platform-workspace-offline platform-business-workspace" aria-labelledby="offline-copies-title">
       <div className="card-head">
         <div className="platform-workspace-heading">
           <span className="platform-workspace-icon"><FontAwesomeIcon icon={Icons.offlineCopy} /></span>
@@ -563,6 +664,7 @@ function OfflineStoreCopies(props: { client: CloudClient | null }) {
                   onChange={(event) => {
                     setSelectedStoreId(event.target.value);
                     setOffset(0);
+                    setQuery("");
                   }}
                 >
                   {copies.map((copy) => (
@@ -573,19 +675,26 @@ function OfflineStoreCopies(props: { client: CloudClient | null }) {
               <Field label={t("platform.offlineCopiesType")}>
                 <Select
                   className="select"
-                  value={selectedType}
+                  value={effectiveType}
                   onChange={(event) => {
                     setSelectedType(event.target.value);
                     setOffset(0);
                   }}
                 >
-                  <option value="">{t("platform.offlineCopiesAllTypes")}</option>
-                  {types.map((item) => (
+                  {domainTypes.map((item) => (
                     <option key={item.entityType} value={item.entityType}>
                       {item.entityType} ({item.count})
                     </option>
                   ))}
                 </Select>
+              </Field>
+              <Field label={t("common.search")}>
+                <input
+                  className="input"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t("platform.businessSearchHint")}
+                />
               </Field>
               {selectedCopy && (
                 <span className="tiny muted">
@@ -594,23 +703,60 @@ function OfflineStoreCopies(props: { client: CloudClient | null }) {
                 </span>
               )}
             </div>
+            <p className="platform-business-readonly">{t("platform.businessReadOnly")}</p>
+            <nav className="platform-business-domains" aria-label={t("platform.businessDomainsLabel")}>
+              {OFFLINE_COPY_DOMAINS.map((domain) => {
+                const count = types
+                  .filter((item) => (domain.entityTypes as readonly string[]).includes(item.entityType))
+                  .reduce((total, item) => total + item.count, 0);
+                return (
+                  <button
+                    key={domain.id}
+                    className={`platform-business-domain${selectedDomain === domain.id ? " active" : ""}`}
+                    type="button"
+                    aria-pressed={selectedDomain === domain.id}
+                    onClick={() => {
+                      setSelectedDomain(domain.id);
+                      setSelectedType("");
+                      setOffset(0);
+                      setQuery("");
+                    }}
+                  >
+                    {t(`platform.businessDomains.${domain.id}`)}
+                    <span>{count}</span>
+                  </button>
+                );
+              })}
+            </nav>
             <div className="table-wrap platform-copy-table">
               <table className="data">
                 <thead><tr>
                   <th>{t("platform.offlineCopiesType")}</th>
                   <th>{t("platform.offlineCopiesId")}</th>
-                  <th>{t("platform.offlineCopiesData")}</th>
+                  {entityFields.map((field) => <th key={field}>{field.replace(/_/g, " ")}</th>)}
                 </tr></thead>
                 <tbody>
-                  {entities.map((entity) => (
+                  {visibleEntities.map((entity) => (
                     <tr key={`${entity.entityType}:${entity.entityId}`}>
                       <td className="mono tiny">{entity.entityType}</td>
                       <td className="mono tiny">{entity.entityId}</td>
-                      <td><pre className="tiny" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{JSON.stringify(entity.payload, null, 2)}</pre></td>
+                      {entityFields.map((field) => (
+                        <td key={field} title={formatOfflineCopyValue(
+                          entity.payload[field],
+                          t("platform.businessYes"),
+                          t("platform.businessNo"),
+                        )}>
+                          {formatOfflineCopyValue(
+                            entity.payload[field],
+                            t("platform.businessYes"),
+                            t("platform.businessNo"),
+                          )}
+                        </td>
+                      ))}
                     </tr>
                   ))}
-                  {entities.length === 0 && (
-                    <tr><td colSpan={3} className="muted">{t("platform.offlineCopiesEmpty")}</td></tr>
+                  {visibleEntities.length === 0 && (
+                    <tr><td colSpan={entityFields.length + 2} className="muted">{t(query ? "platform.businessNoResults" : "platform.offlineCopiesEmpty")}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -670,19 +816,19 @@ function CloudSyncLinkPanel(props: { client: CloudClient }) {
       setLastSuccessAt(localConfig.lastSuccessAt);
       setConflicts(localConflicts);
     } catch (e) {
-      setError((e as Error).message);
+      setError(platformErrorMessage(e, t("platform.connectionError")));
     }
   };
 
-  useEffect(() => { void load(); }, [props.client, session.token]);
+  useEffect(() => { void load(); }, [props.client, session.token, t]);
   useEffect(() => {
     if (!session.token) return;
     let active = true;
     void api.syncLocalConflicts(session.token)
       .then((items) => { if (active) setConflicts(items); })
-      .catch((e) => { if (active) setError((e as Error).message); });
+      .catch((e) => { if (active) setError(platformErrorMessage(e, t("platform.connectionError"))); });
     return () => { active = false; };
-  }, [session.token, syncStatus.conflicts]);
+  }, [session.token, syncStatus.conflicts, t]);
 
   const linkDevice = async () => {
     if (!session.token || !installId || !selectedStoreId) return;
@@ -720,7 +866,7 @@ function CloudSyncLinkPanel(props: { client: CloudClient }) {
       }
       toastSuccess(t("sync.linked"));
     } catch (e) {
-      const message = (e as Error).message;
+      const message = platformErrorMessage(e, t("platform.connectionError"));
       setError(message);
       toastError(message);
     } finally {
@@ -746,8 +892,9 @@ function CloudSyncLinkPanel(props: { client: CloudClient }) {
       toastSuccess(t("sync.conflictResolved"));
       requestSyncNow();
     } catch (e) {
-      setError((e as Error).message);
-      toastError((e as Error).message);
+      const message = platformErrorMessage(e, t("platform.connectionError"));
+      setError(message);
+      toastError(message);
     } finally {
       setResolvingConflict(null);
     }
@@ -776,8 +923,9 @@ function CloudSyncLinkPanel(props: { client: CloudClient }) {
       setSelectedStoreId(store.id);
       toastSuccess(t("sync.remoteStoreCreated"));
     } catch (e) {
-      setError((e as Error).message);
-      toastError((e as Error).message);
+      const message = platformErrorMessage(e, t("platform.connectionError"));
+      setError(message);
+      toastError(message);
     } finally {
       setCreatingStore(false);
     }
@@ -915,7 +1063,7 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
       setExpiresSeconds(Math.max(0, Math.ceil((Date.parse(issued.expires_at) - Date.now()) / 1000)));
       setCode("");
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -933,9 +1081,10 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
       });
       c.saveTokens(localStorage);
       localStorage.setItem(CLOUD_BASE_URL_KEY, baseUrl.trim());
+      window.dispatchEvent(new Event("varotra:cloud-owner-connected"));
       props.onConnected(c);
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -956,7 +1105,7 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
       setCode("");
       toastSuccess(t("platform.twoFactor.resendSuccess"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -1095,7 +1244,7 @@ function PeriodsModal(props: { client: CloudClient; store: StoreSummaryDto; comp
     try {
       setPeriods(await props.client.api.comptaPeriods(props.store.store_id));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
       setPeriods([]);
     }
   };
@@ -1112,7 +1261,7 @@ function PeriodsModal(props: { client: CloudClient; store: StoreSummaryDto; comp
       await loadPeriods();
       props.onChanged();
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     }
   };
 

@@ -84,11 +84,13 @@ function AuthPinPad(props: {
       tabIndex={0}
     >
       <div className="auth-pin-entry">
-        <div className="auth-pin-dots" aria-hidden="true">
-          {Array.from({ length: 8 }, (_, index) => (
-            <span className={index < props.value.length ? "filled" : ""} key={index} />
-          ))}
-        </div>
+        {props.value.length > 0 && (
+          <div className="auth-pin-dots" aria-hidden="true">
+            {Array.from({ length: props.value.length }, (_, index) => (
+              <span className="filled" key={index} />
+            ))}
+          </div>
+        )}
         <input
           className="auth-pin-capture"
           type="password"
@@ -129,6 +131,7 @@ export function LoginLocked(props: { loggedIn: () => void; changeUser: () => voi
   const [pin, setPin] = useState("");
   const [password, setPassword] = useState("");
   const [method, setMethod] = useState<"pin" | "password">("pin");
+  const [showCredentials, setShowCredentials] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -225,50 +228,58 @@ export function LoginLocked(props: { loggedIn: () => void; changeUser: () => voi
           <p className="auth-lock-role">
             {roleLabels ? `${roleLabels} · ${t("auth.lockedSession")}` : t("auth.lockedSession")}
           </p>
-          {method === "pin" && <p className="auth-lock-hint">{t("auth.pinHint")}</p>}
-          {error && (
-            <div key={pinFailures} className={`auth-error ${pinError ? "auth-error-pin" : ""}`} role="alert">
-              <FontAwesomeIcon icon={Icons.ban} /> <span>{error}</span>
-            </div>
-          )}
-          {method === "pin" ? (
-            <AuthPinPad
-              value={pin}
-              onChange={setPin}
-              onSubmit={() => void unlock()}
-              disabled={busy}
-              label={t("auth.pin")}
-              submitLabel={t("auth.submitPin")}
-              deleteLabel={t("auth.deleteDigit")}
-            />
-          ) : (
+          {showCredentials ? (
             <>
-              <Field label={t("auth.password")} required>
-                <div className="auth-input-wrap">
-                  <input
-                    className="input"
-                    type={showPassword ? "text" : "password"}
-                    inputMode="text"
-                    enterKeyHint="go"
-                    value={password}
-                    autoFocus
-                    autoComplete="current-password"
-                    onChange={(event) => setPassword(event.target.value)}
-                    onKeyDown={(event) => event.key === "Enter" && void unlock()}
-                  />
-                  <button className="auth-password-toggle" type="button" aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")} onClick={() => setShowPassword((value) => !value)}>
-                    <FontAwesomeIcon icon={showPassword ? Icons.eyeOff : Icons.eye} />
-                  </button>
+              {method === "pin" && <p className="auth-lock-hint">{t("auth.pinHint")}</p>}
+              {error && (
+                <div key={pinFailures} className={`auth-error ${pinError ? "auth-error-pin" : ""}`} role="alert">
+                  <FontAwesomeIcon icon={Icons.ban} /> <span>{error}</span>
                 </div>
-              </Field>
-              <button className="btn primary lg auth-lock-submit" disabled={busy || !password} onClick={() => void unlock()}>
-                <FontAwesomeIcon icon={Icons.unlock} /> {t("auth.unlock")}
+              )}
+              {method === "pin" ? (
+                <AuthPinPad
+                  value={pin}
+                  onChange={setPin}
+                  onSubmit={() => void unlock()}
+                  disabled={busy}
+                  label={t("auth.pin")}
+                  submitLabel={t("auth.submitPin")}
+                  deleteLabel={t("auth.deleteDigit")}
+                />
+              ) : (
+                <>
+                  <Field label={t("auth.password")} required>
+                    <div className="auth-input-wrap">
+                      <input
+                        className="input"
+                        type={showPassword ? "text" : "password"}
+                        inputMode="text"
+                        enterKeyHint="go"
+                        value={password}
+                        autoFocus
+                        autoComplete="current-password"
+                        onChange={(event) => setPassword(event.target.value)}
+                        onKeyDown={(event) => event.key === "Enter" && void unlock()}
+                      />
+                      <button className="auth-password-toggle" type="button" aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")} onClick={() => setShowPassword((value) => !value)}>
+                        <FontAwesomeIcon icon={showPassword ? Icons.eyeOff : Icons.eye} />
+                      </button>
+                    </div>
+                  </Field>
+                  <button className="btn primary lg auth-lock-submit" disabled={busy || !password} onClick={() => void unlock()}>
+                    <FontAwesomeIcon icon={Icons.unlock} /> {t("auth.unlock")}
+                  </button>
+                </>
+              )}
+              <button className="auth-mode-link" type="button" onClick={() => { setMethod(method === "pin" ? "password" : "pin"); setPin(""); setPinError(false); setError(null); }}>
+                {method === "pin" ? t("auth.usePassword") : t("auth.usePin")}
               </button>
             </>
+          ) : (
+            <button className="btn primary lg auth-lock-submit" onClick={() => setShowCredentials(true)}>
+              <FontAwesomeIcon icon={Icons.unlock} /> {t("auth.unlock")}
+            </button>
           )}
-          <button className="auth-mode-link" type="button" onClick={() => { setMethod(method === "pin" ? "password" : "pin"); setPin(""); setPinError(false); setError(null); }}>
-            {method === "pin" ? t("auth.usePassword") : t("auth.usePin")}
-          </button>
           <button className="auth-mode-link" type="button" onClick={props.changeUser}>{t("auth.changeUser")}</button>
         </section>
         <p className="auth-lock-preserved">{t("auth.lockPreserved")}</p>

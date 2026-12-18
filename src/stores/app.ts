@@ -19,6 +19,7 @@ export interface AuthContext {
 export interface StoreInfo {
   id: string;
   name: string;
+  legalName?: string | null;
   shopType: string;
   address?: string | null;
   city?: string | null;
@@ -30,6 +31,7 @@ export interface StoreInfo {
   nif?: string | null;
   stat?: string | null;
   rcs?: string | null;
+  otherLegal?: string | null;
   mainCurrency: string;
   timezone: string;
   dateFormat: string;

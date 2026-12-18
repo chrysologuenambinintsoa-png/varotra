@@ -13,7 +13,7 @@ import { formatDate, formatMoney, parseMoney, todayISO, addDaysISO } from "@/ser
 
 const emptyCustomer = () => ({
   id: null as string | null,
-  name: "", phone: "", email: "", address: "", city: "", notes: "", creditLimit: "0",
+  name: "", phone: "", email: "", address: "", city: "", notes: "", creditLimit: "0", creditDays: "30",
 });
 
 export function CustomersModule() {
@@ -91,6 +91,11 @@ export function CustomersModule() {
       toastError(t("customers.invalidCreditLimit"));
       return;
     }
+    const creditDays = form.creditDays.trim() === "" ? Number.NaN : Number(form.creditDays);
+    if (!Number.isInteger(creditDays) || creditDays < 0 || creditDays > 3650) {
+      toastError(t("customers.invalidCreditDays"));
+      return;
+    }
     setSaving(true);
     try {
       await api.customerSave(session.token, {
@@ -102,6 +107,7 @@ export function CustomersModule() {
         city: form.city || null,
         notes: form.notes || null,
         creditLimit,
+        creditDays,
       });
       toastSuccess(t("common.savedOk"));
       setFormOpen(false);
@@ -146,6 +152,7 @@ export function CustomersModule() {
                 <thead>
                   <tr>
                     <th>{t("common.name")}</th><th>{t("customers.phone")}</th>
+                    <th>{t("customers.creditLimit")}</th>
                     <th className="num">{t("customers.purchaseCount")}</th><th className="num">{t("customers.totalPurchases")}</th>
                     <th>{t("customers.loyaltyTier")}</th><th aria-label={t("common.actions")} />
                   </tr>
@@ -153,8 +160,14 @@ export function CustomersModule() {
                 <tbody>
                   {visibleRows.map((c, index) => (
                     <tr key={c.id}>
-                      <td><div className="customer-name-cell"><span className="customer-avatar" style={{ background: paletteColor(index) }}>{initials(c.name)}</span><span><strong>{c.name}</strong><small>{c.balance > 0 ? `${c.city ? `${c.city} · ` : ""}${t("customers.balance")}: ${money(c.balance)}` : c.city ?? "—"}</small></span></div></td>
+                      <td><div className="customer-name-cell"><span className="customer-avatar" style={{ background: paletteColor(index) }}>{initials(c.name)}</span><span><strong>{c.name}</strong><small>{c.city ?? "—"}</small></span></div></td>
                       <td className="tiny">{c.phone ?? "—"}</td>
+                      <td>
+                        <strong>{t("customers.balance")}: {money(c.balance)}</strong>
+                        <div className="tiny muted">{t("customers.creditLimit")}: {money(c.creditLimit)}</div>
+                        <div className="tiny muted">{t("customers.availableCredit")}: {money(Math.max(0, c.creditLimit - c.balance))}</div>
+                        <div className="tiny muted">{t("customers.creditDays", { count: c.creditDays })}</div>
+                      </td>
                       <td className="num">{c.purchaseCount.toLocaleString()}</td>
                       <td className="num">{money(c.totalPurchases)}</td>
                       <td><Badge tone={tierFor(pointsFor(c.totalPurchases)) === "gold" ? "amber" : tierFor(pointsFor(c.totalPurchases)) === "silver" ? "blue" : tierFor(pointsFor(c.totalPurchases)) === "bronze" ? "green" : "gray"}>{t(`customers.tier.${tierFor(pointsFor(c.totalPurchases))}`)}</Badge><div className="tiny muted">{pointsFor(c.totalPurchases).toLocaleString()} {t("customers.points")}</div></td>
@@ -168,7 +181,7 @@ export function CustomersModule() {
                             setForm({
                               id: c.id, name: c.name, phone: c.phone ?? "", email: c.email ?? "",
                               address: c.address ?? "", city: c.city ?? "", notes: c.notes ?? "",
-                              creditLimit: moneyInput(c.creditLimit),
+                              creditLimit: moneyInput(c.creditLimit), creditDays: String(c.creditDays),
                             });
                             setFormOpen(true);
                           }}><FontAwesomeIcon icon={Icons.edit} /></button>
@@ -212,6 +225,9 @@ export function CustomersModule() {
             <Field label={t("wizard.address")} className="full"><input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             <Field label={t("customers.creditLimit")} hint={t("customers.noCreditLimit")}>
               <input className="input" value={form.creditLimit} onChange={(e) => setForm({ ...form, creditLimit: e.target.value })} inputMode="decimal" />
+            </Field>
+            <Field label={t("customers.creditTerm")} hint={t("customers.creditTermHint")}>
+              <input className="input" type="number" min="0" max="3650" step="1" value={form.creditDays} onChange={(e) => setForm({ ...form, creditDays: e.target.value })} />
             </Field>
             <Field label={t("common.notes")} className="full"><textarea className="textarea" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
           </div>
@@ -290,7 +306,8 @@ function StatementModal(props: { customer: CustomerRow; money: (v: number) => st
   const session = useSession();
   const [from, setFrom] = useState(addDaysISO(todayISO(), -90));
   const [to, setTo] = useState(todayISO());
-  const [rows, setRows] = useState<Array<{ date: string; label: string; debit: number; credit: number }> | null>(null);
+  const [allHistory, setAllHistory] = useState(true);
+  const [rows, setRows] = useState<Array<{ date: string; label: string; debit: number; credit: number; dueDate: string | null; kind: "sale_credit" | "payment" | "refund" }> | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -299,7 +316,7 @@ function StatementModal(props: { customer: CustomerRow; money: (v: number) => st
     setRows(null);
     setLoadFailed(false);
     if (!session.token) return () => { active = false; };
-    api.customerStatement(session.token, props.customer.id, from, to)
+    api.customerStatement(session.token, props.customer.id, allHistory ? "" : from, to)
       .then((result) => { if (active) setRows(result); })
       .catch((e: unknown) => {
         if (active) {
@@ -308,24 +325,30 @@ function StatementModal(props: { customer: CustomerRow; money: (v: number) => st
         }
       });
     return () => { active = false; };
-  }, [session.token, props.customer.id, from, to, refreshKey]);
+  }, [session.token, props.customer.id, from, to, allHistory, refreshKey]);
 
   return (
     <Modal wide title={`${t("customers.statement")} — ${props.customer.name}`} onClose={props.onClose}>
       <div className="row wrap mb-2">
-        <input className="input" type="date" value={from} style={{ width: 150 }} onChange={(e) => setFrom(e.target.value)} />
-        <span className="muted">→</span>
+        <label className="checkbox-row">
+          <input type="checkbox" checked={allHistory} onChange={(e) => setAllHistory(e.target.checked)} />
+          {t("customers.allHistory")}
+        </label>
+        {!allHistory && <input className="input" type="date" value={from} style={{ width: 150 }} onChange={(e) => setFrom(e.target.value)} />}
+        {!allHistory && <span className="muted">→</span>}
         <input className="input" type="date" value={to} style={{ width: 150 }} onChange={(e) => setTo(e.target.value)} />
         <Badge tone={props.customer.balance > 0 ? "red" : "green"}>{t("customers.balance")} : {props.money(props.customer.balance)}</Badge>
+        <Badge tone="gray">{t("customers.creditDays", { count: props.customer.creditDays })}</Badge>
       </div>
       {!rows ? loadFailed ? <EmptyState icon="history" title={t("common.error")} action={<button className="btn ghost sm" onClick={() => setRefreshKey((key) => key + 1)}>{t("common.refresh")}</button>} /> : <TableSkeleton /> : rows.length === 0 ? <EmptyState icon="history" title={t("common.emptyTitle")} /> : (
         <table className="data">
-          <thead><tr><th>{t("common.date")}</th><th>{t("accounting.memo")}</th><th className="num">{t("accounting.debit")}</th><th className="num">{t("accounting.credit")}</th></tr></thead>
+          <thead><tr><th>{t("common.date")}</th><th>{t("accounting.memo")}</th><th>{t("customers.dueDate")}</th><th className="num">{t("accounting.debit")}</th><th className="num">{t("accounting.credit")}</th></tr></thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={i}>
                 <td className="tiny nowrap">{formatDate(r.date)}</td>
                 <td>{r.label}</td>
+                <td className="tiny nowrap">{r.dueDate ? formatDate(r.dueDate) : "—"}</td>
                 <td className="num">{r.debit ? props.money(r.debit) : "—"}</td>
                 <td className="num">{r.credit ? props.money(r.credit) : "—"}</td>
               </tr>

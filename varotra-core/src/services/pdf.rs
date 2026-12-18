@@ -52,10 +52,18 @@ pub fn pdf_escape(text: &str) -> String {
 pub struct PdfDoc {
     pages: Vec<String>,
     current: String,
+    images: Vec<PdfImage>,
     pub page_w: f32,
     pub page_h: f32,
     pub margin: f32,
     pub y: f32,
+}
+
+struct PdfImage {
+    name: String,
+    width: u32,
+    height: u32,
+    ascii_hex_data: String,
 }
 
 impl PdfDoc {
@@ -65,6 +73,7 @@ impl PdfDoc {
         let mut doc = PdfDoc {
             pages: Vec::new(),
             current: String::new(),
+            images: Vec::new(),
             page_w: w,
             page_h: h,
             margin: m,
@@ -162,6 +171,54 @@ impl PdfDoc {
         ));
     }
 
+    pub fn image(
+        &mut self,
+        bytes: &[u8],
+        x: f32,
+        y: f32,
+        max_width: f32,
+        max_height: f32,
+    ) -> CoreResult<()> {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|error| {
+                crate::errors::CoreError::Invalid(format!("format de logo invalide : {error}"))
+            })?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(6000);
+        limits.max_image_height = Some(6000);
+        limits.max_alloc = Some(100 * 1024 * 1024);
+        reader.limits(limits);
+        let decoded = reader.decode().map_err(|error| {
+            crate::errors::CoreError::Invalid(format!("logo invalide : {error}"))
+        })?;
+        let rgb = decoded.thumbnail(360, 180).to_rgb8();
+        let scale = (max_width / rgb.width() as f32).min(max_height / rgb.height() as f32);
+        let width = rgb.width() as f32 * scale;
+        let height = rgb.height() as f32 * scale;
+        let mut ascii_hex_data = String::with_capacity(rgb.as_raw().len() * 2);
+        for byte in rgb.as_raw() {
+            use std::fmt::Write;
+            write!(&mut ascii_hex_data, "{byte:02X}").expect("write into string");
+        }
+        let name = format!("Im{}", self.images.len());
+        self.images.push(PdfImage {
+            name: name.clone(),
+            width: rgb.width(),
+            height: rgb.height(),
+            ascii_hex_data,
+        });
+        self.write(format!(
+            "q {:.2} 0 0 {:.2} {:.2} {:.2} cm /{} Do Q\n",
+            width,
+            height,
+            x + (max_width - width) / 2.0,
+            self.page_h - y - (max_height + height) / 2.0,
+            name
+        ));
+        Ok(())
+    }
+
     /// Assemble le fichier PDF complet (objets + table xref).
     pub fn finish(mut self) -> CoreResult<Vec<u8>> {
         if !self.current.is_empty() {
@@ -186,14 +243,31 @@ impl PdfDoc {
         for (i, content) in self.pages.iter().enumerate() {
             let pid = page_ids[i];
             let cid = pid + 1;
+            let xobjects = self
+                .images
+                .iter()
+                .enumerate()
+                .map(|(index, image)| format!("/{} {} 0 R", image.name, 5 + n_pages * 2 + index))
+                .collect::<Vec<_>>()
+                .join(" ");
             objects.push(format!(
-                "{pid} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.2} {:.2}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {cid} 0 R >>\nendobj\n",
+                "{pid} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.2} {:.2}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << {xobjects} >> >> /Contents {cid} 0 R >>\nendobj\n",
                 self.page_w, self.page_h
             ));
             objects.push(format!(
                 "{cid} 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
                 content.len(),
                 content
+            ));
+        }
+        for (index, image) in self.images.iter().enumerate() {
+            let id = 5 + n_pages * 2 + index;
+            objects.push(format!(
+                "{id} 0 obj\n<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {} >>\nstream\n{}>\nendstream\nendobj\n",
+                image.width,
+                image.height,
+                image.ascii_hex_data.len() + 1,
+                image.ascii_hex_data
             ));
         }
         let mut out = String::from("%PDF-1.4\n");
@@ -223,9 +297,10 @@ impl PdfDoc {
 
 pub struct InvoiceData<'a> {
     pub store_name: &'a str,
-    pub store_lines: Vec<String>,       // adresse, tel, email
-    pub legal_lines: Vec<String>,       // NIF, STAT, RCS
-    pub logo_b64_png: Option<&'a [u8]>, // PNG brut (non décodé → image dessinée seulement si fournie)
+    pub legal_name: Option<&'a str>,
+    pub store_lines: Vec<String>, // adresse, tel, email
+    pub legal_lines: Vec<String>, // NIF, STAT, RCS
+    pub logo: Option<&'a [u8]>,
     pub invoice_no: &'a str,
     pub date: &'a str,
     pub customer_name: Option<&'a str>,
@@ -235,6 +310,9 @@ pub struct InvoiceData<'a> {
     pub discount_total: i64,
     pub tax_total: i64,
     pub total: i64,
+    pub decimals: u32,
+    pub credit_amount: i64,
+    pub credit_due_date: Option<&'a str>,
     pub currency: &'a str,
     pub payment_summary: &'a str,
     pub footer: &'a str,
@@ -254,81 +332,111 @@ pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<V
     let mut doc = PdfDoc::new(format);
     let w = doc.page_w;
     let m = doc.margin;
-    // bandeau d'en-tête
-    doc.rect(0.0, 0.0, w, 64.0, (0.04, 0.12, 0.36)); // navy #0A1F5C
-    doc.set_y(20.0);
-    doc.text_color(m, 20.0, true, data.store_name, (1.0, 1.0, 1.0));
-    doc.set_y(42.0);
-    let mut sy = 42.0;
-    for line in data.store_lines.iter().take(3) {
+    doc.rect(0.0, 0.0, w, 7.0, (0.04, 0.12, 0.36));
+    let identity_x = if let Some(logo) = data.logo {
+        doc.image(logo, m, 22.0, 54.0, 54.0)?;
+        m + 66.0
+    } else {
+        m
+    };
+    doc.set_y(30.0);
+    doc.text_color(identity_x, 17.0, true, data.store_name, (0.04, 0.12, 0.36));
+    let mut sy = 44.0;
+    if let Some(legal_name) = data.legal_name.filter(|value| !value.trim().is_empty()) {
         doc.set_y(sy);
-        doc.text_color(m, 7.5, false, line, (0.92, 0.93, 0.96));
-        sy += 10.0;
+        doc.text(identity_x, 9.0, true, legal_name);
+        sy += 12.0;
     }
-    doc.set_y(20.0);
-    doc.text_right(w - m, 14.0, true, &format!("FACTURE {}", data.invoice_no));
-    doc.set_y(40.0);
-    doc.text_right(w - m, 9.0, false, &format!("Date : {}", data.date));
-
-    doc.set_y(80.0);
+    for line in data
+        .store_lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .take(4)
+    {
+        doc.set_y(sy);
+        doc.text(identity_x, 8.0, false, line);
+        sy += 11.0;
+    }
+    doc.set_y(27.0);
+    doc.text_right(w - m, 20.0, true, "FACTURE");
+    doc.set_y(43.0);
+    doc.text_right(w - m, 9.0, true, data.invoice_no);
+    doc.set_y(59.0);
+    doc.text_right(w - m, 8.0, false, &format!("Date : {}", data.date));
+    doc.line(m, 88.0, w - m, 88.0);
+    let mut legal_y = sy.max(98.0);
+    for line in data
+        .legal_lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+    {
+        doc.set_y(legal_y);
+        doc.text(identity_x, 7.5, false, line);
+        legal_y += 10.0;
+    }
+    if data.legal_lines.iter().any(|line| !line.trim().is_empty()) {
+        doc.line(m, legal_y + 3.0, w - m, legal_y + 3.0);
+    }
+    let customer_y = (legal_y + 20.0).max(117.0);
+    let customer_height = if data.customer_name.is_some() {
+        (52.0 + data.customer_lines.len().min(3) as f32 * 8.0).min(76.0)
+    } else {
+        52.0
+    };
+    doc.rect(
+        m,
+        customer_y,
+        w - m * 2.0,
+        customer_height,
+        (0.95, 0.97, 0.99),
+    );
+    doc.rect(m, customer_y, 3.0, customer_height, (0.10, 0.55, 0.48));
+    doc.set_y(customer_y + 16.0);
+    doc.text(m + 13.0, 7.5, true, "FACTURER A");
     if let Some(cust) = data.customer_name {
-        doc.text(m, 10.0, true, "CLIENT");
-        doc.set_y(92.0);
-        doc.text(m, 10.0, false, cust);
-        let mut cy = 103.0;
+        doc.set_y(customer_y + 32.0);
+        doc.text(m + 13.0, 11.0, true, cust);
+        let mut cy = customer_y + 43.0;
         for line in &data.customer_lines {
             doc.set_y(cy);
-            doc.text(m, 8.5, false, line);
+            doc.text(m + 13.0, 8.0, false, line);
             cy += 10.0;
         }
-    }
-    doc.set_y(78.0);
-    let mut ly: f32 = 78.0;
-    for line in &data.legal_lines {
-        doc.text_right(w - m, 7.5, false, line);
-        ly += 9.0;
-        doc.set_y(ly);
-    }
-
-    // tableau des articles
-    let start_y: f32 = if data.customer_name.is_some() {
-        150.0
     } else {
-        110.0
-    };
-    let mut y: f32 = start_y.max(ly + 18.0);
-    let cols: [(f32, bool); 6] = [
-        (w - m * 2.0 - 210.0, false), // désignation (flexible)
-        (40.0, true),                 // qté
-        (60.0, true),                 // PU
-        (50.0, true),                 // remise
-        (40.0, true),                 // TVA
-        (60.0, true),                 // total
-    ];
-    let total_w: f32 = cols.iter().map(|c| c.0).sum();
-    let scale = (w - m * 2.0) / total_w.max(1.0);
-    let col_x: Vec<f32> = {
-        let mut xs = vec![m];
-        let mut acc = m;
-        for c in &cols {
-            acc += c.0 * scale;
-            xs.push(acc);
-        }
-        xs
-    };
-    // en-tête de tableau
-    doc.rect(m, y, w - m * 2.0, 16.0, (0.04, 0.12, 0.36));
-    doc.set_y(y + 11.0);
-    let headers = ["Désignation", "Qté", "P.U.", "Remise", "TVA", "Total"];
-    for (i, h) in headers.iter().enumerate() {
-        doc.text_color(col_x[i] + 3.0, 8.0, true, h, (1.0, 1.0, 1.0));
+        doc.set_y(customer_y + 32.0);
+        doc.text(m + 13.0, 10.0, false, "Client comptant");
     }
-    y += 16.0;
+    let table_x = m;
+    let table_w = w - m * 2.0;
+    let widths = [0.39_f32, 0.09, 0.14, 0.11, 0.09, 0.18];
+    let mut col_x = vec![table_x];
+    for width in widths {
+        col_x.push(col_x.last().copied().unwrap_or(table_x) + table_w * width);
+    }
+    let draw_table_header = |doc: &mut PdfDoc, y: f32| {
+        doc.rect(table_x, y, table_w, 22.0, (0.04, 0.12, 0.36));
+        doc.set_y(y + 15.0);
+        for (index, label) in ["Désignation", "Qté", "P.U.", "Remise", "TVA", "Total"]
+            .iter()
+            .enumerate()
+        {
+            doc.text_color(col_x[index] + 4.0, 7.5, true, label, (1.0, 1.0, 1.0));
+        }
+    };
+    let mut y = customer_y + customer_height + 16.0;
+    draw_table_header(&mut doc, y);
+    y += 22.0;
     let mut shade = false;
     for item in &data.items {
-        doc.ensure_space(30.0);
+        doc.set_y(y);
+        doc.ensure_space(28.0);
+        if doc.y < y {
+            y = doc.y;
+            draw_table_header(&mut doc, y);
+            y += 22.0;
+        }
         if shade {
-            doc.rect(m, y, w - m * 2.0, 16.0, (0.94, 0.95, 0.97));
+            doc.rect(table_x, y, table_w, 20.0, (0.96, 0.97, 0.98));
         }
         shade = !shade;
         let values = [
@@ -340,63 +448,90 @@ pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<V
             &item.line_total,
         ];
         for (i, v) in values.iter().enumerate() {
-            doc.set_y(y + 11.0);
-            if cols[i].1 && i > 0 {
-                doc.text_right(col_x[i + 1] - 3.0, 8.0, false, v);
+            doc.set_y(y + 13.0);
+            if i > 0 {
+                doc.text_right(col_x[i + 1] - 4.0, 7.5, i == 5, v);
             } else {
-                doc.text(col_x[i] + 3.0, 8.0, false, v);
+                doc.text(col_x[i] + 4.0, 7.5, false, v);
             }
         }
-        y += 16.0;
+        y += 20.0;
     }
-    doc.line(m, y, w - m, y);
-    y += 6.0;
-
-    // totaux
-    doc.ensure_space(80.0);
+    doc.line(table_x, y, w - m, y);
+    doc.set_y(y + 8.0);
+    doc.ensure_space(150.0);
+    y = doc.y + 5.0;
     let tx = w - m - 170.0;
     let rows: [(&str, String, bool); 4] = [
         (
             "Total HT",
-            crate::money::format_minor(data.subtotal_ht, 0),
-            false,
-        ),
-        (
-            "Remises",
-            format!("-{}", crate::money::format_minor(data.discount_total, 0)),
+            crate::money::format_minor(data.subtotal_ht, data.decimals),
             false,
         ),
         (
             "Taxes",
-            crate::money::format_minor(data.tax_total, 0),
+            crate::money::format_minor(data.tax_total, data.decimals),
+            false,
+        ),
+        (
+            "Remise",
+            format!(
+                "-{}",
+                crate::money::format_minor(data.discount_total, data.decimals)
+            ),
             false,
         ),
         (
             "TOTAL",
             format!(
                 "{} {}",
-                crate::money::format_minor(data.total, 0),
+                crate::money::format_minor(data.total, data.decimals),
                 data.currency
             ),
             true,
         ),
     ];
     for (label, value, strong) in rows {
-        doc.set_y(y + 6.0);
-        doc.text(tx, if strong { 11.0 } else { 9.0 }, strong, label);
-        doc.text_right(w - m, if strong { 11.0 } else { 9.0 }, strong, &value);
-        y += if strong { 18.0 } else { 14.0 };
+        if strong {
+            doc.rect(tx - 8.0, y, w - m - tx + 8.0, 24.0, (0.91, 0.95, 0.98));
+        }
+        doc.set_y(y + if strong { 16.0 } else { 13.0 });
+        doc.text(tx, if strong { 11.0 } else { 8.5 }, strong, label);
+        doc.text_right(w - m - 4.0, if strong { 11.0 } else { 8.5 }, strong, &value);
+        y += if strong { 30.0 } else { 19.0 };
     }
-    doc.set_y(y + 6.0);
-    doc.text(
-        m,
-        8.0,
-        false,
-        &format!("Mode de paiement : {}", data.payment_summary),
-    );
+    let mut payment_summary_y = y + 4.0;
+    doc.set_y(payment_summary_y);
+    doc.text(m, 8.0, true, "PAIEMENT");
+    doc.set_y(payment_summary_y + 13.0);
+    doc.text(m, 8.0, false, data.payment_summary);
+    payment_summary_y += 30.0;
+    if data.credit_amount > 0 {
+        doc.set_y(payment_summary_y);
+        doc.text(m, 8.0, true, "SOLDE A REGLER");
+        doc.set_y(payment_summary_y + 13.0);
+        doc.text(
+            m,
+            9.0,
+            true,
+            &format!(
+                "{} {}",
+                crate::money::format_minor(data.credit_amount, data.decimals),
+                data.currency
+            ),
+        );
+        if let Some(due_date) = data.credit_due_date {
+            doc.set_y(payment_summary_y + 26.0);
+            doc.text(m, 8.0, false, &format!("Echeance : {}", due_date));
+        }
+    }
     if !data.footer.is_empty() {
         doc.set_y(doc.page_h - doc.margin - 14.0);
-        doc.text_center(w / 2.0, 8.0, false, data.footer);
+        doc.line(m, doc.y - 10.0, w - m, doc.y - 10.0);
+        for (index, line) in data.footer.lines().take(3).enumerate() {
+            doc.set_y(doc.page_h - doc.margin - 14.0 + index as f32 * 9.0);
+            doc.text_center(w / 2.0, 7.0, false, line);
+        }
     }
     doc.finish()
 }
@@ -407,7 +542,10 @@ pub fn build_invoice_pdf(data: &InvoiceData, format: PageFormat) -> CoreResult<V
 
 pub struct TicketData<'a> {
     pub store_name: &'a str,
+    pub legal_name: Option<&'a str>,
     pub store_lines: Vec<String>,
+    pub legal_lines: Vec<String>,
+    pub logo: Option<&'a [u8]>,
     pub ticket_no: &'a str,
     pub date: &'a str,
     pub cashier: &'a str,
@@ -415,8 +553,11 @@ pub struct TicketData<'a> {
     pub subtotal_ht: i64,
     pub tax_total: i64,
     pub total: i64,
+    pub decimals: u32,
     pub paid: i64,
     pub change: i64,
+    pub credit_amount: i64,
+    pub credit_due_date: Option<&'a str>,
     pub currency: &'a str,
     pub footer: &'a str,
 }
@@ -433,16 +574,37 @@ pub fn build_ticket_pdf(data: &TicketData, format: PageFormat) -> CoreResult<Vec
     let mut doc = PdfDoc::new(format);
     let w = doc.page_w;
     let m = doc.margin;
-    doc.set_y(m);
+    doc.rect(0.0, 0.0, w, 4.0, (0.04, 0.12, 0.36));
+    doc.set_y(m + 4.0);
+    if let Some(logo) = data.logo {
+        doc.image(logo, w / 2.0 - 20.0, doc.y, 40.0, 32.0)?;
+        doc.set_y(doc.y + 36.0);
+    }
     doc.text_center(w / 2.0, 12.0, true, data.store_name);
     doc.set_y(doc.y + 14.0);
-    for line in &data.store_lines {
+    if let Some(legal_name) = data.legal_name.filter(|value| !value.trim().is_empty()) {
+        doc.text_center(w / 2.0, 8.0, false, legal_name);
+        doc.set_y(doc.y + 10.0);
+    }
+    for line in data
+        .store_lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+    {
         doc.text_center(w / 2.0, 7.0, false, line);
         doc.set_y(doc.y + 9.0);
     }
+    for line in data
+        .legal_lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+    {
+        doc.text_center(w / 2.0, 6.5, false, line);
+        doc.set_y(doc.y + 8.0);
+    }
     doc.line(m, doc.y + 4.0, w - m, doc.y + 4.0);
     doc.set_y(doc.y + 12.0);
-    doc.text(m, 7.5, false, &format!("Ticket : {}", data.ticket_no));
+    doc.text(m, 7.5, true, &format!("Ticket : {}", data.ticket_no));
     doc.set_y(doc.y + 10.0);
     doc.text(m, 7.5, false, &format!("Date : {}", data.date));
     doc.set_y(doc.y + 10.0);
@@ -467,7 +629,7 @@ pub fn build_ticket_pdf(data: &TicketData, format: PageFormat) -> CoreResult<Vec
         false,
         &format!(
             "Total HT : {}",
-            crate::money::format_minor(data.subtotal_ht, 0)
+            crate::money::format_minor(data.subtotal_ht, data.decimals)
         ),
     );
     doc.set_y(doc.y + 10.0);
@@ -475,7 +637,10 @@ pub fn build_ticket_pdf(data: &TicketData, format: PageFormat) -> CoreResult<Vec
         m,
         8.0,
         false,
-        &format!("TVA : {}", crate::money::format_minor(data.tax_total, 0)),
+        &format!(
+            "TVA : {}",
+            crate::money::format_minor(data.tax_total, data.decimals)
+        ),
     );
     doc.set_y(doc.y + 12.0);
     doc.text(
@@ -484,7 +649,7 @@ pub fn build_ticket_pdf(data: &TicketData, format: PageFormat) -> CoreResult<Vec
         true,
         &format!(
             "TOTAL : {} {}",
-            crate::money::format_minor(data.total, 0),
+            crate::money::format_minor(data.total, data.decimals),
             data.currency
         ),
     );
@@ -493,20 +658,47 @@ pub fn build_ticket_pdf(data: &TicketData, format: PageFormat) -> CoreResult<Vec
         m,
         8.0,
         false,
-        &format!("Payé : {}", crate::money::format_minor(data.paid, 0)),
+        &format!(
+            "Payé : {}",
+            crate::money::format_minor(data.paid, data.decimals)
+        ),
     );
     doc.set_y(doc.y + 10.0);
     doc.text(
         m,
         8.0,
         false,
-        &format!("Rendu : {}", crate::money::format_minor(data.change, 0)),
+        &format!(
+            "Rendu : {}",
+            crate::money::format_minor(data.change, data.decimals)
+        ),
     );
+    if data.credit_amount > 0 {
+        doc.set_y(doc.y + 10.0);
+        doc.text(
+            m,
+            8.0,
+            true,
+            &format!(
+                "Crédit restant : {} {}",
+                crate::money::format_minor(data.credit_amount, data.decimals),
+                data.currency
+            ),
+        );
+        if let Some(due_date) = data.credit_due_date {
+            doc.set_y(doc.y + 10.0);
+            doc.text(m, 8.0, false, &format!("Échéance : {}", due_date));
+        }
+    }
     doc.set_y(doc.y + 12.0);
+    let footer_y = doc.y;
     doc.line(m, doc.y + 2.0, w - m, doc.y + 2.0);
     doc.set_y(doc.y + 10.0);
     if !data.footer.is_empty() {
-        doc.text_center(w / 2.0, 8.0, false, data.footer);
+        for (index, line) in data.footer.lines().take(3).enumerate() {
+            doc.set_y(footer_y + 10.0 + index as f32 * 8.0);
+            doc.text_center(w / 2.0, 7.0, false, line);
+        }
     }
     doc.finish()
 }
@@ -579,6 +771,7 @@ pub fn build_report_pdf(data: &ReportData) -> CoreResult<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     #[test]
     fn test_pdf_invoice_produces_valid_bytes() {
@@ -589,7 +782,8 @@ mod tests {
                 "Tél : 034 12 345 67".into(),
             ],
             legal_lines: vec!["NIF : 1000000001".into(), "STAT : 12345678".into()],
-            logo_b64_png: None,
+            legal_name: Some("SARL Epicerie Test"),
+            logo: None,
             invoice_no: "FAC-2026-000001",
             date: "2026-06-15",
             customer_name: Some("Client Vola"),
@@ -616,6 +810,9 @@ mod tests {
             discount_total: 890,
             tax_total: 1335,
             total: 16760,
+            decimals: 0,
+            credit_amount: 2500,
+            credit_due_date: Some("2026-07-15"),
             currency: "Ar",
             payment_summary: "Espèces",
             footer: "Merci de votre visite !",
@@ -626,6 +823,8 @@ mod tests {
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.contains("%%EOF"));
         assert!(text.contains("FAC-2026-000001"));
+        assert!(text.contains("SOLDE A REGLER"));
+        assert!(text.contains("2026-07-15"));
 
         let a4 = build_invoice_pdf(&data, PageFormat::A4).expect("PDF A4");
         assert!(String::from_utf8_lossy(&a4).contains("/MediaBox [0 0 595.44 841.68]"));
@@ -635,7 +834,10 @@ mod tests {
     fn test_pdf_ticket_and_report() {
         let ticket = TicketData {
             store_name: "Epi-Bar Test",
+            legal_name: Some("Epi-Bar Test SARL"),
             store_lines: vec!["Tél : 034 00 000 00".into()],
+            legal_lines: vec!["NIF : 1000000001".into()],
+            logo: None,
             ticket_no: "VTE-2026-000123",
             date: "2026-06-15 14:30",
             cashier: "Hery",
@@ -648,14 +850,20 @@ mod tests {
             subtotal_ht: 7500,
             tax_total: 1500,
             total: 9000,
-            paid: 10000,
-            change: 1000,
+            decimals: 0,
+            paid: 7000,
+            change: 0,
+            credit_amount: 2000,
+            credit_due_date: Some("2026-07-15"),
             currency: "Ar",
             footer: "Merci !",
         };
         let bytes = build_ticket_pdf(&ticket, PageFormat::Ticket80).expect("ticket");
         assert!(bytes.len() > 800);
-        assert!(String::from_utf8_lossy(&bytes).contains("VTE-2026-000123"));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("VTE-2026-000123"));
+        assert!(text.contains("Cr\\351dit restant"));
+        assert!(text.contains("2026-07-15"));
 
         let report = ReportData {
             title: "Ventes journalières",
@@ -673,5 +881,45 @@ mod tests {
         let bytes = build_report_pdf(&report).expect("report");
         assert!(bytes.len() > 800);
         assert!(String::from_utf8_lossy(&bytes).contains("Ventes journali"));
+    }
+
+    #[test]
+    fn invoice_embeds_uploaded_store_logo() {
+        let logo = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            2,
+            2,
+            image::Rgb([20, 50, 90]),
+        ));
+        let mut encoded_logo = Cursor::new(Vec::new());
+        logo.write_to(&mut encoded_logo, image::ImageFormat::Png)
+            .expect("encode test logo");
+        let data = InvoiceData {
+            store_name: "Magasin",
+            legal_name: None,
+            store_lines: vec![],
+            legal_lines: vec![],
+            logo: Some(encoded_logo.get_ref()),
+            invoice_no: "FAC-1",
+            date: "18/12/2026",
+            customer_name: None,
+            customer_lines: vec![],
+            items: vec![],
+            subtotal_ht: 0,
+            discount_total: 0,
+            tax_total: 0,
+            total: 0,
+            decimals: 0,
+            credit_amount: 0,
+            credit_due_date: None,
+            currency: "Ar",
+            payment_summary: "",
+            footer: "",
+        };
+
+        let pdf = build_invoice_pdf(&data, PageFormat::A4).expect("invoice with logo");
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/Subtype /Image"));
+        assert!(text.contains("/Im0"));
+        assert!(text.contains("/ASCIIHexDecode"));
     }
 }

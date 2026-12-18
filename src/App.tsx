@@ -30,7 +30,10 @@ import { getAutoLockTimeoutSeconds } from "@/services/auto-lock";
 import { api } from "@/services/api";
 import { activateDeviceClient, clearDeviceClient, CLOUD_BASE_URL_KEY } from "@/services/cloud";
 import { DeviceActivationScreen } from "@/screens/DeviceActivationScreen";
-import type { PairDeviceDto } from "@/services/cloud-types";
+import { CloudClient, storedCloudClient } from "@/services/cloud";
+import type { PairDeviceDto, StoreDto } from "@/services/cloud-types";
+import { SyncedStoreModule } from "@/modules/platform/SyncedStoreModule";
+import { toastError } from "@/components/ui";
 
 type Phase = "splash" | "setup" | "license" | "login" | "activation" | "app";
 
@@ -39,6 +42,11 @@ export default function App() {
   const session = useSession();
   const [phase, setPhase] = useState<Phase>("splash");
   const [view, setView] = useState<ViewKey>("home");
+  const [adminStores, setAdminStores] = useState<StoreDto[]>([]);
+  const [adminCloudClient, setAdminCloudClient] = useState<CloudClient | null>(null);
+  const [selectedRemoteStoreId, setSelectedRemoteStoreId] = useState(
+    () => localStorage.getItem("varotra.admin.selectedStore") ?? "",
+  );
   const [pendingProtectedView, setPendingProtectedView] = useState<ViewKey | null>(null);
   const [adminBypassRequested, setAdminBypassRequested] = useState(false);
   const previewMode = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("preview") : null;
@@ -52,6 +60,48 @@ export default function App() {
       setView("pos");
     }
   };
+  const canManageRemoteStores = Boolean(session.ctx?.permissions.includes("employees.manage"));
+  const selectedRemoteStore = adminStores.find((store) => store.id === selectedRemoteStoreId) ?? null;
+
+  useEffect(() => {
+    if (!selectedRemoteStoreId) localStorage.removeItem("varotra.admin.selectedStore");
+    else localStorage.setItem("varotra.admin.selectedStore", selectedRemoteStoreId);
+  }, [selectedRemoteStoreId]);
+
+  useEffect(() => {
+    if (phase !== "app" || !session.token || !canManageRemoteStores) {
+      setAdminStores([]);
+      setAdminCloudClient(null);
+      return;
+    }
+    let active = true;
+    const loadStores = () => {
+      const client = storedCloudClient();
+      setAdminCloudClient(client);
+      if (!client) {
+        setAdminStores([]);
+        setSelectedRemoteStoreId("");
+        return;
+      }
+      void client.api.listStores()
+        .then((stores) => {
+          if (!active) return;
+          setAdminStores(stores);
+          setSelectedRemoteStoreId((current) =>
+            stores.some((store) => store.id === current) ? current : "",
+          );
+        })
+        .catch((error: unknown) => {
+          if (active) toastError(error instanceof Error ? error.message : String(error));
+        });
+    };
+    loadStores();
+    window.addEventListener("varotra:cloud-owner-connected", loadStores);
+    return () => {
+      active = false;
+      window.removeEventListener("varotra:cloud-owner-connected", loadStores);
+    };
+  }, [canManageRemoteStores, phase, session.token]);
 
   const determinePhase = useCallback(async (): Promise<Phase> => {
     await app.loadBoot().catch(() => undefined);
@@ -205,6 +255,18 @@ export default function App() {
   }, [app.locked, app.setLocked, autoLockSeconds, phase]);
 
   const renderView = () => {
+    if (selectedRemoteStore && adminCloudClient
+      && !["home", "license", "platform"].includes(view)) {
+      return (
+        <SyncedStoreModule
+          key={`${selectedRemoteStore.id}:${view}`}
+          client={adminCloudClient}
+          localToken={session.token!}
+          store={selectedRemoteStore}
+          view={view}
+        />
+      );
+    }
     switch (view) {
       case "home": return null;
       case "dashboard": return <DashboardModule onView={handleViewChange} />;
@@ -291,7 +353,13 @@ export default function App() {
 
   return (
     <>
-      <AppLayout view={view} onView={handleViewChange}>
+      <AppLayout
+        view={view}
+        onView={handleViewChange}
+        remoteStores={adminStores}
+        selectedRemoteStoreId={selectedRemoteStoreId}
+        onRemoteStoreChange={setSelectedRemoteStoreId}
+      >
         {renderView()}
       </AppLayout>
       {(pendingProtectedView === "pos" || pendingProtectedView === "accounting") && session.ctx && (

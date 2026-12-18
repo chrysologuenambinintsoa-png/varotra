@@ -87,7 +87,14 @@ const HOME_TILE_KEYS: ViewKey[] = [
   "customers", "suppliers", "losses", "revenues", "accounting", "settings", "platform",
 ];
 
-export function AppLayout(props: { view: ViewKey; onView: (v: ViewKey) => void; children: React.ReactNode }) {
+export function AppLayout(props: {
+  view: ViewKey;
+  onView: (v: ViewKey) => void;
+  children: React.ReactNode;
+  remoteStores?: Array<{ id: string; name: string }>;
+  selectedRemoteStoreId?: string;
+  onRemoteStoreChange?: (storeId: string) => void;
+}) {
   const { t, i18n } = useTranslation();
   const app = useApp();
   const session = useSession();
@@ -325,6 +332,25 @@ export function AppLayout(props: { view: ViewKey; onView: (v: ViewKey) => void; 
         </nav>
 
         <main className="content">
+          {session.can("employees.manage") && (props.remoteStores?.length ?? 0) > 0 && (
+            <div className="admin-store-scope">
+              <label htmlFor="admin-store-scope">{t("layout.adminStoreScope")}</label>
+              <select
+                id="admin-store-scope"
+                className="select"
+                value={props.selectedRemoteStoreId ?? ""}
+                onChange={(event) => props.onRemoteStoreChange?.(event.target.value)}
+              >
+                <option value="">{t("layout.localStoreOption", { store: app.store?.name ?? "VAROTRA" })}</option>
+                {props.remoteStores?.map((store) => (
+                  <option key={store.id} value={store.id}>{store.name}</option>
+                ))}
+              </select>
+              {props.selectedRemoteStoreId && (
+                <Badge tone="blue">{t("layout.syncedReadOnly")}</Badge>
+              )}
+            </div>
+          )}
           {props.view === "home" ? (
             <div className="home-screen">
               <header className="home-welcome">

@@ -7,6 +7,7 @@ import { Select } from "@/components/Select";
 import { CloudError, type CloudClient } from "@/services/cloud";
 import { api } from "@/services/api";
 import { useApp } from "@/stores/app";
+import { platformErrorMessage } from "@/modules/platform/errors";
 import type {
   CreateStoreBody,
   DeviceDto,
@@ -15,6 +16,7 @@ import type {
   LicenseStatusDto,
   MemberDto,
   RegisterDto,
+  RegisterSummaryDto,
   StoreDto,
 } from "@/services/cloud-types";
 
@@ -22,6 +24,7 @@ type StoreData = {
   license: LicenseStatusDto;
   devices: DeviceDto[];
   registers: RegisterDto[];
+  registerSummaries: RegisterSummaryDto[];
   members: MemberDto[];
   invitations: InvitationDto[];
 };
@@ -72,9 +75,9 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       setSelectedId((current) => next.some((store) => store.id === current) ? current : next[0]?.id ?? "");
     } catch (e) {
       setStores(null);
-      setError((e as Error).message);
+      setError(platformErrorMessage(e, t("platform.connectionError")));
     }
-  }, [props.client]);
+  }, [props.client, t]);
 
   const loadSelected = useCallback(async (storeId = selectedId) => {
     const loadId = ++selectedLoadId.current;
@@ -86,7 +89,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
     setLoading(true);
     setError(null);
     try {
-      const [license, devices, registers, members, invitations] = await Promise.all([
+      const [license, devices, registers, registerSummaries, members, invitations] = await Promise.all([
         props.client.api.licenseStatus(storeId).catch((error: unknown) => {
           if (error instanceof CloudError
             && (error.status === 404 || error.message === "aucune licence pour ce magasin")) {
@@ -96,19 +99,20 @@ export function OrganizationManagement(props: { client: CloudClient }) {
         }),
         props.client.api.listDevices(storeId),
         props.client.api.listRegisters(storeId),
+        props.client.api.registersSummary(storeId, 30),
         props.client.api.listMembers(storeId),
         props.client.api.listInvitations(storeId),
       ]);
       if (loadId !== selectedLoadId.current) return;
-      setData({ license, devices, registers, members, invitations });
+      setData({ license, devices, registers, registerSummaries, members, invitations });
     } catch (e) {
       if (loadId !== selectedLoadId.current) return;
       setData(null);
-      setError((e as Error).message);
+      setError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       if (loadId === selectedLoadId.current) setLoading(false);
     }
-  }, [props.client, selectedId]);
+  }, [props.client, selectedId, t]);
 
   useEffect(() => { void loadStores(); }, [loadStores]);
   useEffect(() => { void loadSelected(); }, [loadSelected]);
@@ -136,7 +140,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       setSelectedId(created.id);
       toastSuccess(t("organization.storeCreated"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -155,7 +159,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       setInviteContact("");
       await loadSelected();
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -174,7 +178,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       await loadSelected();
       toastSuccess(t("organization.cloudLicenseActivated"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -195,7 +199,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       await loadSelected();
       toastSuccess(t("organization.changeSaved"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -208,7 +212,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       await loadSelected();
       toastSuccess(t("organization.changeSaved"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     }
   };
 
@@ -221,7 +225,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       await loadSelected();
       toastSuccess(t("organization.changeSaved"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     }
   };
 
@@ -233,7 +237,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       await loadSelected();
       toastSuccess(t("organization.registerBound"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -247,7 +251,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
       await loadSelected();
       toastSuccess(t("organization.registerUnbound"));
     } catch (e) {
-      toastError((e as Error).message);
+      toastError(platformErrorMessage(e, t("platform.connectionError")));
     } finally {
       setBusy(false);
     }
@@ -343,27 +347,41 @@ export function OrganizationManagement(props: { client: CloudClient }) {
               {data.registers.length === 0 ? <div className="card-body"><EmptyState icon="pos" title={t("organization.noRegisters")} text={t("organization.registersFromLocal")} /></div> : (
                 <div className="table-wrap">
                   <table className="data">
-                    <thead><tr><th>{t("organization.register")}</th><th>{t("organization.assignedDevice")}</th><th>{t("organization.assignedMember")}</th><th>{t("common.actions")}</th></tr></thead>
-                    <tbody>{data.registers.map((register) => (
-                      <tr key={register.id}>
-                        <td><strong>{register.name}</strong><div className="tiny muted">{register.location || register.local_id}</div></td>
-                        <td>{register.bound_device_name ?? "—"}</td>
-                        <td>{register.bound_user_name ?? "—"}</td>
-                        <td className="row-actions">
-                          {register.bound_device_id ? (
-                            <button className="btn ghost sm" disabled={busy} onClick={() => void unbindRegister(register)}>{t("organization.unbind")}</button>
-                          ) : (
-                            <RegisterBindingForm
-                              register={register}
-                              devices={data.devices.filter((device) => device.status === "active")}
-                              members={data.members.filter((member) => member.status === "active")}
-                              disabled={busy}
-                              onBind={(deviceId, userId) => void bindRegister(register, deviceId, userId)}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                    ))}</tbody>
+                    <thead><tr>
+                      <th>{t("organization.register")}</th>
+                      <th>{t("organization.assignedDevice")}</th>
+                      <th>{t("organization.assignedMember")}</th>
+                      <th>{t("platform.sales30d")}</th>
+                      <th>{t("platform.revenue30d")}</th>
+                      <th>{t("platform.variance")}</th>
+                      <th>{t("common.actions")}</th>
+                    </tr></thead>
+                    <tbody>{data.registers.map((register) => {
+                      const summary = data.registerSummaries.find((item) => item.register_id === register.id);
+                      return (
+                        <tr key={register.id}>
+                          <td><strong>{register.name}</strong><div className="tiny muted">{register.location || register.local_id}</div></td>
+                          <td>{register.bound_device_name ?? "—"}</td>
+                          <td>{register.bound_user_name ?? "—"}</td>
+                          <td>{summary?.sales_count ?? 0}</td>
+                          <td>{(summary?.sales_total ?? 0).toLocaleString()} {selectedStore?.main_currency}</td>
+                          <td>{(summary?.variance_total ?? 0).toLocaleString()} {selectedStore?.main_currency}</td>
+                          <td className="row-actions">
+                            {register.bound_device_id ? (
+                              <button className="btn ghost sm" disabled={busy} onClick={() => void unbindRegister(register)}>{t("organization.unbind")}</button>
+                            ) : (
+                              <RegisterBindingForm
+                                register={register}
+                                devices={data.devices.filter((device) => device.status === "active")}
+                                members={data.members.filter((member) => member.status === "active")}
+                                disabled={busy}
+                                onBind={(deviceId, userId) => void bindRegister(register, deviceId, userId)}
+                              />
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}</tbody>
                   </table>
                 </div>
               )}
@@ -482,7 +500,7 @@ export function OrganizationManagement(props: { client: CloudClient }) {
           <button className="btn ghost sm mt-1" onClick={() => {
             void navigator.clipboard.writeText(invitationCreated.token)
               .then(() => toastSuccess(t("organization.tokenCopied")))
-              .catch((e: unknown) => toastError((e as Error).message));
+              .catch((e: unknown) => toastError(platformErrorMessage(e, t("platform.connectionError"))));
           }}>{t("organization.copyToken")}</button>
         </Modal>
       )}

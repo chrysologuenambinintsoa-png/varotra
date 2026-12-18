@@ -200,11 +200,26 @@ function StoreSection() {
   const [taxName, setTaxName] = useState("");
   const [taxRate, setTaxRate] = useState("");
   const [logoBusy, setLogoBusy] = useState(false);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
 
   useEffect(() => {
     setStore(app.store ?? {});
     void api.taxesList().then(setTaxes).catch(() => undefined);
   }, [app.store]);
+
+  useEffect(() => {
+    let active = true;
+    if (!store.logoPath) {
+      setLogoPreview(null);
+      return () => { active = false; };
+    }
+    const extension = store.logoPath.split(".").pop()?.toLowerCase();
+    const mime = extension === "jpg" || extension === "jpeg" ? "image/jpeg" : `image/${extension ?? "png"}`;
+    api.readFileB64(store.logoPath)
+      .then((base64) => { if (active) setLogoPreview(`data:${mime};base64,${base64}`); })
+      .catch((error: unknown) => { if (active) toastError((error as Error).message); });
+    return () => { active = false; };
+  }, [store.logoPath]);
 
   const save = async () => {
     if (!session.token) return;
@@ -234,6 +249,7 @@ function StoreSection() {
         <div className="card-body">
           <div className="form-grid">
             <Field label={t("wizard.storeName")} required><input className="input" value={store.name ?? ""} onChange={(e) => setStore({ ...store, name: e.target.value })} /></Field>
+            <Field label={t("settings.store.legalName")}><input className="input" value={store.legalName ?? ""} onChange={(e) => setStore({ ...store, legalName: e.target.value })} /></Field>
             <Field label={t("wizard.phone")}><input className="input" value={store.phone ?? ""} onChange={(e) => setStore({ ...store, phone: e.target.value })} /></Field>
             <Field label={t("wizard.email")}><input className="input" value={store.email ?? ""} onChange={(e) => setStore({ ...store, email: e.target.value })} /></Field>
             <Field label={t("wizard.address")} className="full"><input className="input" value={store.address ?? ""} onChange={(e) => setStore({ ...store, address: e.target.value })} /></Field>
@@ -243,11 +259,13 @@ function StoreSection() {
             <Field label={t("wizard.nif")}><input className="input" value={store.nif ?? ""} onChange={(e) => setStore({ ...store, nif: e.target.value })} /></Field>
             <Field label={t("wizard.stat")}><input className="input" value={store.stat ?? ""} onChange={(e) => setStore({ ...store, stat: e.target.value })} /></Field>
             <Field label={t("wizard.rcs")}><input className="input" value={store.rcs ?? ""} onChange={(e) => setStore({ ...store, rcs: e.target.value })} /></Field>
+            <Field label={t("settings.store.otherLegal")} className="full"><textarea className="textarea" rows={3} value={store.otherLegal ?? ""} onChange={(e) => setStore({ ...store, otherLegal: e.target.value })} /></Field>
             <Field label={t("settings.store.logo")}>
               <div className="row">
                 <button className="btn ghost sm" disabled={logoBusy} onClick={() => void pickLogo()}><FontAwesomeIcon icon={Icons.image} /> {t("settings.store.changeLogo")}</button>
                 {store.logoPath && <Badge tone="green">{t("common.ok")}</Badge>}
               </div>
+              {logoPreview && <img src={logoPreview} alt={t("settings.store.logo")} style={{ display: "block", maxWidth: 180, maxHeight: 72, objectFit: "contain", marginTop: 10 }} />}
             </Field>
           </div>
         </div>

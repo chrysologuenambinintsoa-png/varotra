@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Icons } from "@/components/icons";
 import { Badge, EmptyState, Spinner, TableSkeleton, toastError } from "@/components/ui";
 import { BarChart, DonutChart, GaugeChart, GroupedBarChart, HBarChart, PieChart, type NamedValue } from "@/components/charts";
-import { api, type AlertRow, type DashboardData, type SaleRow } from "@/services/api";
+import { api, type AlertRow, type CustomerDebtRow, type DashboardData, type SaleRow } from "@/services/api";
 import { useApp, useSession } from "@/stores/app";
 import { formatMoney, formatMonthLabel, todayISO } from "@/services/format";
 import type { ViewKey } from "@/layouts/AppLayout";
@@ -17,6 +17,7 @@ export function DashboardModule(props: { onView: (v: ViewKey) => void }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [recentSales, setRecentSales] = useState<SaleRow[] | null>(null);
+  const [customerDebtRows, setCustomerDebtRows] = useState<CustomerDebtRow[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -54,6 +55,19 @@ export function DashboardModule(props: { onView: (v: ViewKey) => void }) {
         });
     } else {
       setAlerts([]);
+    }
+
+    if (session.can("customers.view")) {
+      setCustomerDebtRows(null);
+      api.customerDebts(token)
+        .then((result) => {
+          if (!cancelled) setCustomerDebtRows(result);
+        })
+        .catch((e) => {
+          if (!cancelled) toastError((e as Error).message);
+        });
+    } else {
+      setCustomerDebtRows([]);
     }
 
     return () => { cancelled = true; };
@@ -101,7 +115,7 @@ export function DashboardModule(props: { onView: (v: ViewKey) => void }) {
         </button>
       </header>
 
-      <div className="dashboard-kpis-primary">
+      <div className={`dashboard-kpis-primary${session.can("customers.credit") ? " dashboard-kpis-with-credit" : ""}`}>
         <Kpi featured icon="moneyBills" tone="icon-green" label={t("dashboard.revenueToday")} value={money(data?.revenueToday ?? 0)} />
         <Kpi featured icon="pos" tone="icon-navy" label={t("dashboard.salesCount")} value={String(data?.salesCountToday ?? 0)} sub={`${t("dashboard.avgBasket")} : ${money(data?.avgBasketToday ?? 0)}`} />
         <Kpi featured icon="chartPie" tone="icon-orange" label={t("dashboard.grossProfit")} value={money(data?.grossProfitMonth ?? 0)} sub={grossMarginRate} />
@@ -110,7 +124,46 @@ export function DashboardModule(props: { onView: (v: ViewKey) => void }) {
         ) : (
           <Kpi featured icon="arrowUp" tone="icon-navy" label={t("dashboard.revenueMonth")} value={money(data?.revenueMonth ?? 0)} />
         )}
+        {session.can("customers.credit") && (
+          <Kpi featured icon="wallet" tone="icon-red" label={t("customers.debts")} value={money(data?.customerDebts ?? 0)} />
+        )}
       </div>
+
+      {session.can("customers.view") && (
+        <section className="card dashboard-credit-debts">
+          <div className="card-head">
+            <h3>{t("customers.debts")}</h3>
+            <div className="row">
+              <Badge tone="red">{money(data?.customerDebts ?? 0)}</Badge>
+              <button className="btn ghost sm" onClick={() => props.onView("customers")}>{t("customers.openFile")}</button>
+            </div>
+          </div>
+          {customerDebtRows === null ? <TableSkeleton rows={3} /> : customerDebtRows.length === 0 ? (
+            <EmptyState icon="wallet" title={t("customers.withoutDebt")} />
+          ) : (
+            <div className="table-wrap">
+              <table className="data">
+                <thead><tr>
+                  <th>{t("common.name")}</th>
+                  <th className="num">{t("customers.balance")}</th>
+                  <th className="num">{t("customers.availableCredit")}</th>
+                  <th className="num">{t("customers.creditTerm")}</th>
+                </tr></thead>
+                <tbody>
+                  {customerDebtRows.slice(0, 5).map((customer) => (
+                    <tr key={customer.id}>
+                      <td><strong>{customer.name}</strong></td>
+                      <td className="num">{money(customer.balance)}</td>
+                      <td className="num">{money(Math.max(0, customer.creditLimit - customer.balance))}</td>
+                      <td className="num">{customer.creditDays} {t("customers.daysUnit")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="dashboard-reference-row">
         <section className="card chart-card dashboard-week-card">

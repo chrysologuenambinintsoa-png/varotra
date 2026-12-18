@@ -105,6 +105,32 @@ fn unique(tag: &str) -> String {
     format!("{tag}-{}@test.varotra.mg", uuid::Uuid::new_v4().simple())
 }
 
+#[tokio::test]
+#[ignore = "requiert VAROTRA_TEST_DATABASE_URL"]
+async fn inscription_refuse_un_email_deja_utilise() {
+    let Some((app, _pool)) = setup().await else {
+        return;
+    };
+    let email = unique("doublon");
+    let _user = register(&app, &email).await;
+
+    let (status, body) = call_json(
+        &app,
+        "POST",
+        "/v1/auth/register",
+        None,
+        Some(json!({
+            "email": email.to_uppercase(),
+            "password": "mot-de-passe-2026",
+            "full_name": "Test Intégration"
+        })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "email déjà utilisé");
+}
+
 struct UserCtx {
     token: String,
     user_id: String,

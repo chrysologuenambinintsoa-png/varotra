@@ -78,12 +78,25 @@ paiement client → D571/521 C411 ; dépense → D6xx C571/521 ; clôture de cai
 `reversed`. Toute écriture porte `origin_type` + `origin_id` (traçabilité), la
 balance est équilibrée par construction (contrôle débit=crédit au post).
 
+## Crédit client
+
+Chaque client possède un plafond et un délai de paiement (30 jours par défaut,
+configurable jusqu'à 3650 jours). Le bouton Crédit de la caisse charge les clients
+ayant une marge disponible; le backend exige l'autorisation `pos.credit`, vérifie
+le plafond dans la transaction et enregistre l'échéance sur la vente. Le relevé
+client regroupe ventes à crédit, encaissements et remboursements; tickets et
+factures affichent le montant restant et sa date d'échéance. Le tableau de bord
+présente le total des créances et les principaux soldes clients.
+
 ## Impression & PDF
 
 Générateur PDF **sans dépendance réseau** (varotra-core/services/pdf.rs) :
-factures A4/A5 (bandeau navy, logo, légal), tickets 58/80 mm, rapports génériques.
-Le front ouvre une fenêtre d'impression dédiée (`window.print()`) — toutes les
-imprimantes Windows (thermiques incluses) sont utilisables.
+factures A4/A5 mises en page comme des documents commerciaux, tickets 58/80 mm et
+rapports. Le nom légal, logo, coordonnées, identifiants fiscaux et mentions de bas
+de page proviennent des paramètres du magasin. Les horodatages et échéances sont
+formatés dans son fuseau horaire et selon son format de date. Le front ouvre une
+fenêtre d'impression dédiée (`window.print()`) — toutes les imprimantes Windows
+(thermiques incluses) sont utilisables.
 
 ## Tests
 
@@ -114,6 +127,8 @@ Fichier de continuité (mission §8) : état réel après chaque phase, décisio
 | 4. Client cloud | `src/services/cloud.ts` + `sync-runtime.ts` : client `/v1` typé (refresh auto), outbox SQLite atomique, retry/backoff, pull paginé, accusés, indicateur d'état et arbitrage local | Vitest + build frontend |
 | 5. Multi-caisses | Migration `0003_registers.sql` : `store_registers` (miroir des caisses locales, UNIQUE(store_id, local_id)) + `register_bindings` (affectation caisse↔appareil↔caissier, index unique partiel sur le binding actif). Routes : POST/GET `/stores/{id}/registers` (création avec **limite `max_registers` du forfait** appliquée serveur, réactivation upsert), `/bind` (vérifie appareil enrôlé actif + caissier membre actif ; ancien binding révoqué et tracé), `/unbind` ; GET `/stores/{id}/registers/summary` (statistiques par caisse : ventes, encaissements, sessions, écarts). Conformité sync : les ventes d'une caisse **non liée** sont acceptées (règle hors connexion absolue) mais comptées `unbound_register_events` dans `sync_logs` | tests + intégration PG |
 | 5. Consolidation | `/stores/{id}/reports/summary` (CA, ventes, remboursements, encaissements/décaissements, écarts cumulés, santé sync : événements, conflits en attente, appareils/caisses actifs, dernière sync) + `/v1/reports/stores-summary` (**vue consolidée multi-magasins du propriétaire**, perm. `reports.consolidated.view` + `require_permission_any_store`, données limitées aux magasins possédés). Agrégation SQL JSONB sur `sync_events` append-only, tolérante aux clés absentes | tests + intégration PG |
+| 5. Poste admin multi-magasins | La section Plateforme synchronise des copies locales en lecture seule des magasins rattachés, regroupées par caisses, stock, ventes, achats, comptabilité, clients et fournisseurs; recherche, pagination et rafraîchissement périodique. La vue Stock joint niveaux, produits et dépôts et calcule quantités, valorisation et seuils. Les vues ventes, achats, clients, fournisseurs, comptabilité, dépenses, recettes, pertes, rapports et caisse affichent des indicateurs calculés depuis la copie locale; les colonnes prioritaires sont adaptées au type d'entité et traduites. L'écran Paramètres distant expose les seules configurations métier synchronisées (devises/taux, unités, taxes, modes de paiement et plan comptable); les préférences propres à l'application restent locales. Les affectations et statistiques par caisse sur 30 jours proviennent du serveur; les enregistrements synchronisés restent consultables hors ligne. | build client + tests Vitest |
+| 5. Navigation admin sur copie distante | Le sélecteur supérieur du poste admin cible un magasin rattaché. Les vues habituelles tableau de bord, stock, ventes, achats, comptabilité, clients, fournisseurs, etc. lisent les événements de la copie locale filtrés par module; le tableau de bord ajoute les agrégats serveur. Les actions d'écriture du magasin ne sont pas exécutées depuis cette vue. Retour au magasin local par l'option dédiée. | build client |
 
 **Limites appairage à traiter avant déploiement sensible :** le jeton est gardé
 dans `device-profile.json` sous le répertoire de données Tauri, sans chiffrement

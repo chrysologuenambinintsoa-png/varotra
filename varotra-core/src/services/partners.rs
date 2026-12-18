@@ -324,6 +324,12 @@ pub struct Customer {
     pub city: Option<String>,
     pub notes: Option<String>,
     pub credit_limit: i64,
+    #[serde(default = "default_customer_credit_days")]
+    pub credit_days: i64,
+}
+
+fn default_customer_credit_days() -> i64 {
+    30
 }
 
 pub fn list_customers(
@@ -350,7 +356,8 @@ pub fn list_customers(
                                 WHERE s.customer_id=c.id
                                   AND substr(r.created_at,1,10)>=date('now','localtime','start of month')
                                   AND substr(r.created_at,1,10)<=date('now','localtime')), 0)
-                )), 0) AS month_purchases
+                )), 0) AS month_purchases,
+                c.credit_days
          FROM customers c
          WHERE (LOWER(c.name) LIKE ?1 OR LOWER(COALESCE(c.phone,'')) LIKE ?1){}
          ORDER BY c.name",
@@ -373,6 +380,7 @@ pub fn list_customers(
                 "totalPurchases": r.get::<_, i64>(11)?,
                 "purchaseCount": r.get::<_, i64>(12)?,
                 "monthPurchases": r.get::<_, i64>(13)?,
+                "creditDays": r.get::<_, i64>(14)?,
             }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -388,12 +396,17 @@ pub fn save_customer(conn: &Connection, c: &Customer) -> CoreResult<String> {
             "limite de crédit : valeur positive attendue".into(),
         ));
     }
+    if !(0..=3650).contains(&c.credit_days) {
+        return Err(CoreError::Invalid(
+            "délai de paiement : valeur entière entre 0 et 3650 attendue".into(),
+        ));
+    }
     let now = util::now_iso();
     match &c.id {
         Some(id) => {
             conn.execute(
                 "UPDATE customers SET name=?1, phone=?2, email=?3, address=?4, city=?5, notes=?6,
-                     credit_limit=?7, updated_at=?8 WHERE id=?9",
+                     credit_limit=?7, credit_days=?8, updated_at=?9 WHERE id=?10",
                 rusqlite::params![
                     c.name,
                     c.phone,
@@ -402,6 +415,7 @@ pub fn save_customer(conn: &Connection, c: &Customer) -> CoreResult<String> {
                     c.city,
                     c.notes,
                     c.credit_limit,
+                    c.credit_days,
                     now,
                     id
                 ],
@@ -411,9 +425,9 @@ pub fn save_customer(conn: &Connection, c: &Customer) -> CoreResult<String> {
         None => {
             let id = util::new_id();
             conn.execute(
-                "INSERT INTO customers (id, name, phone, email, address, city, notes, credit_limit, balance, is_active, created_at, updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,1,?9,?9)",
-                rusqlite::params![id, c.name, c.phone, c.email, c.address, c.city, c.notes, c.credit_limit, now],
+                "INSERT INTO customers (id, name, phone, email, address, city, notes, credit_limit, credit_days, balance, is_active, created_at, updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,0,1,?10,?10)",
+                rusqlite::params![id, c.name, c.phone, c.email, c.address, c.city, c.notes, c.credit_limit, c.credit_days, now],
             )?;
             Ok(id)
         }
@@ -531,8 +545,11 @@ pub fn customer_statement(
     to: &str,
 ) -> CoreResult<Vec<serde_json::Value>> {
     let mut stmt = conn.prepare(
-        "SELECT s.sale_date, s.sale_no, s.total - COALESCE((SELECT COALESCE(SUM(sp.amount_main),0) FROM sale_payments sp WHERE sp.sale_id=s.id),0), s.sale_no
-         FROM sales s WHERE s.customer_id=?1 AND s.sale_date>=?2 AND s.sale_date<=?3 AND s.status='completed'
+        "SELECT s.sale_date, s.sale_no,
+                MAX(0, s.total - COALESCE((SELECT SUM(sp.amount_main) FROM sale_payments sp WHERE sp.sale_id=s.id),0)),
+                s.sale_no, s.credit_due_date
+         FROM sales s WHERE s.customer_id=?1 AND (?2='' OR s.sale_date>=?2) AND s.sale_date<=?3
+           AND s.status IN ('completed','partially_refunded','refunded')
            AND s.total > COALESCE((SELECT COALESCE(SUM(sp.amount_main),0) FROM sale_payments sp WHERE sp.sale_id=s.id),0)",
     )?;
     let mut out = Vec::new();
@@ -544,13 +561,15 @@ pub fn customer_statement(
                 "debit": r.get::<_, i64>(2)?,
                 "credit": 0,
                 "kind": "sale_credit",
+                "dueDate": r.get::<_, Option<String>>(4)?,
             }))
         })?
         .filter_map(|x| x.ok());
     out.extend(rows);
     let mut stmt = conn.prepare(
-        "SELECT paid_at, reference, amount FROM customer_payments
-         WHERE customer_id=?1 AND paid_at>=?2 AND paid_at<=?3 ORDER BY paid_at",
+        "SELECT paid_at, COALESCE(reference, 'Paiement client'), amount FROM customer_payments
+         WHERE customer_id=?1 AND (?2='' OR substr(paid_at,1,10)>=?2)
+           AND substr(paid_at,1,10)<=?3 ORDER BY paid_at",
     )?;
     let rows = stmt
         .query_map(rusqlite::params![customer_id, from, to], |r| {
@@ -560,6 +579,28 @@ pub fn customer_statement(
                 "debit": 0,
                 "credit": r.get::<_, i64>(2)?,
                 "kind": "payment",
+                "dueDate": null,
+            }))
+        })?
+        .filter_map(|x| x.ok());
+    out.extend(rows);
+    let mut stmt = conn.prepare(
+        "SELECT substr(r.created_at,1,10), 'Remboursement ' || s.sale_no, r.amount
+         FROM refunds r JOIN sales s ON s.id=r.sale_id
+         WHERE s.customer_id=?1 AND (?2='' OR substr(r.created_at,1,10)>=?2)
+           AND substr(r.created_at,1,10)<=?3
+           AND s.total > COALESCE((SELECT SUM(sp.amount_main) FROM sale_payments sp WHERE sp.sale_id=s.id),0)
+         ORDER BY r.created_at",
+    )?;
+    let rows = stmt
+        .query_map(rusqlite::params![customer_id, from, to], |r| {
+            Ok(serde_json::json!({
+                "date": r.get::<_, String>(0)?,
+                "label": r.get::<_, String>(1)?,
+                "debit": 0,
+                "credit": r.get::<_, i64>(2)?,
+                "kind": "refund",
+                "dueDate": null,
             }))
         })?
         .filter_map(|x| x.ok());
@@ -610,6 +651,7 @@ mod customer_tests {
 
         let rows = list_customers(&conn, "", false).unwrap();
         assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["creditDays"], 30);
         assert_eq!(rows[0]["totalPurchases"], 300_000);
         assert_eq!(rows[0]["purchaseCount"], 2);
         assert_eq!(rows[0]["monthPurchases"], 300_000);
@@ -630,6 +672,48 @@ mod customer_tests {
         let rows = list_customers(&conn, "", true).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["id"], "due");
+    }
+
+    #[test]
+    fn customer_statement_returns_credit_due_dates_payments_and_refunds() {
+        let conn = crate::db::open_memory().unwrap();
+        conn.execute(
+            "INSERT INTO warehouses (id, name) VALUES ('wh-1', 'Principal')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO customers (id, name, credit_limit, balance, created_at, updated_at)
+             VALUES ('customer-1', 'Rakoto Jean', 5000, 700, '2026-04-01', '2026-04-03')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO sales (id, sale_no, warehouse_id, customer_id, user_id, status, sale_date, total, credit_due_date, created_at)
+             VALUES ('sale-1', 'VTE-1', 'wh-1', 'customer-1', 'user-1', 'partially_refunded', '2026-04-01', 1000, '2026-05-01', '2026-04-01')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO customer_payments (id, customer_id, amount, paid_at, created_at)
+             VALUES ('payment-1', 'customer-1', 200, '2026-04-02T10:00:00', '2026-04-02T10:00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO refunds (id, refund_no, sale_id, amount, created_at)
+             VALUES ('refund-1', 'RET-1', 'sale-1', 100, '2026-04-03T11:00:00')",
+            [],
+        )
+        .unwrap();
+
+        let rows = customer_statement(&conn, "customer-1", "", "2026-04-03").unwrap();
+
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["kind"], "sale_credit");
+        assert_eq!(rows[0]["dueDate"], "2026-05-01");
+        assert_eq!(rows[1]["kind"], "payment");
+        assert_eq!(rows[2]["kind"], "refund");
     }
 }
 
@@ -814,7 +898,8 @@ pub fn supplier_debts(conn: &Connection) -> CoreResult<Vec<serde_json::Value>> {
 /// Créances clients (rapport).
 pub fn customer_debts(conn: &Connection) -> CoreResult<Vec<serde_json::Value>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, phone, balance, credit_limit FROM customers WHERE balance>0 AND is_active=1 ORDER BY balance DESC",
+        "SELECT id, name, phone, balance, credit_limit, credit_days
+         FROM customers WHERE balance>0 AND is_active=1 ORDER BY balance DESC",
     )?;
     let rows = stmt
         .query_map([], |r| {
@@ -824,6 +909,7 @@ pub fn customer_debts(conn: &Connection) -> CoreResult<Vec<serde_json::Value>> {
                 "phone": r.get::<_, Option<String>>(2)?,
                 "balance": r.get::<_, i64>(3)?,
                 "creditLimit": r.get::<_, i64>(4)?,
+                "creditDays": r.get::<_, i64>(5)?,
             }))
         })?
         .filter_map(|x| x.ok())

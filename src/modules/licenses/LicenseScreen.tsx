@@ -27,6 +27,8 @@ export function LicenseModule() {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [renewalOpen, setRenewalOpen] = useState(false);
+  const [renewalRequestOpened, setRenewalRequestOpened] = useState(false);
+  const [renewalRequestSent, setRenewalRequestSent] = useState(false);
   const [deactivateOpen, setDeactivateOpen] = useState(false);
   const [renewalName, setRenewalName] = useState("");
   const [renewalEmail, setRenewalEmail] = useState("");
@@ -116,6 +118,8 @@ export function LicenseModule() {
     setRenewalName(session.ctx?.fullName ?? "");
     setRenewalEmail(app.store?.email || session.ctx?.username || "");
     setKey("");
+    setRenewalRequestOpened(false);
+    setRenewalRequestSent(false);
     setRenewalOpen(true);
   };
 
@@ -225,77 +229,91 @@ export function LicenseModule() {
               <button type="button" className="btn ghost" onClick={() => setRenewalOpen(false)}>
                 {t("common.cancel")}
               </button>
-              <button type="submit" form="license-renewal-request-form" className="btn accent">
-                <FontAwesomeIcon icon={Icons.note} /> {t("license.sendRenewalRequest")}
-              </button>
+              {!renewalRequestOpened && (
+                <button type="submit" form="license-renewal-request-form" className="btn accent">
+                  <FontAwesomeIcon icon={Icons.note} /> {t("license.sendRenewalRequest")}
+                </button>
+              )}
             </>
           }
         >
-          <p className="license-renewal-intro">{t("license.renewalRequestIntro")}</p>
-          <form
-            id="license-renewal-request-form"
-            action="mailto:contact@varotra.site"
-            onSubmit={(event) => {
-              event.preventDefault();
-              window.location.href = renewalMailto;
-            }}
-          >
-            <div className="form-grid">
-              <Field label={t("license.renewalFullName")} required>
-                <input
-                  className="input"
-                  autoComplete="name"
-                  required
-                  value={renewalName}
-                  onChange={(event) => setRenewalName(event.target.value)}
-                />
-              </Field>
-              <Field label={t("license.renewalEmail")} required>
-                <input
-                  className="input"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={renewalEmail}
-                  onChange={(event) => setRenewalEmail(event.target.value)}
-                />
-              </Field>
-              <Field label={t("license.renewalStoreReference")}>
-                <input className="input" value={storeReference} readOnly />
-              </Field>
-              <Field label={t("license.renewalPlanType")}>
-                <input className="input" value={planType} readOnly />
-              </Field>
-            </div>
-          </form>
-
-          <div className="license-renewal-activation">
-            <h4>{t("license.renewalTokenTitle")}</h4>
-            <p>{t("license.renewalTokenHint")}</p>
-            <Field label={t("license.keyLabel")}>
-              <textarea
-                id="license-module-key"
-                className="textarea mono license-module-key"
-                rows={1}
-                value={key}
-                maxLength={19}
-                onChange={(event) => setKey(formatLicenseCode(event.target.value))}
-                placeholder={t("license.keyPlaceholder")}
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-              />
-            </Field>
-            <div className="license-reference-actions">
-              <button className="btn accent" disabled={busy || !isCompleteLicenseCode(key)} onClick={() => void activate(key, true)}>
-                <FontAwesomeIcon icon={Icons.check} /> {t("license.activate")}
-              </button>
-              <button className="btn ghost" disabled={busy} onClick={() => void loadFile()}>
-                <FontAwesomeIcon icon={Icons.note} /> {t("license.loadFile")}
+          {!renewalRequestOpened ? (
+            <>
+              <p className="license-renewal-intro">{t("license.renewalRequestIntro")}</p>
+              <form
+                id="license-renewal-request-form"
+                action="mailto:contact@varotra.site"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  window.location.href = renewalMailto;
+                  setRenewalRequestOpened(true);
+                }}
+              >
+                <div className="form-grid">
+                  <Field label={t("license.renewalFullName")} required>
+                    <input
+                      className="input"
+                      autoComplete="name"
+                      required
+                      value={renewalName}
+                      onChange={(event) => setRenewalName(event.target.value)}
+                    />
+                  </Field>
+                  <Field label={t("license.renewalEmail")} required>
+                    <input
+                      className="input"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={renewalEmail}
+                      onChange={(event) => setRenewalEmail(event.target.value)}
+                    />
+                  </Field>
+                  <Field label={t("license.renewalStoreReference")}>
+                    <input className="input" value={storeReference} readOnly />
+                  </Field>
+                  <Field label={t("license.renewalPlanType")}>
+                    <input className="input" value={planType} readOnly />
+                  </Field>
+                </div>
+              </form>
+            </>
+          ) : !renewalRequestSent ? (
+            <div className="license-renewal-intro" aria-live="polite">
+              <p>{t("license.renewalEmailOpened")}</p>
+              <button type="button" className="btn accent" onClick={() => setRenewalRequestSent(true)}>
+                {t("license.confirmRenewalRequestSent")}
               </button>
             </div>
-            <p className="license-file-formats">{t("license.fileFormats")}</p>
-          </div>
+          ) : (
+            <div className="license-renewal-activation">
+              <h4>{t("license.renewalTokenTitle")}</h4>
+              <p>{t("license.renewalTokenHint")}</p>
+              <Field label={t("license.keyLabel")}>
+                <textarea
+                  id="license-module-key"
+                  className="textarea mono license-module-key"
+                  rows={1}
+                  value={key}
+                  maxLength={19}
+                  onChange={(event) => setKey(formatLicenseCode(event.target.value))}
+                  placeholder={t("license.keyPlaceholder")}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                />
+              </Field>
+              <div className="license-reference-actions">
+                <button className="btn accent" disabled={busy || !isCompleteLicenseCode(key)} onClick={() => void activate(key, true)}>
+                  <FontAwesomeIcon icon={Icons.check} /> {t("license.activate")}
+                </button>
+                <button className="btn ghost" disabled={busy} onClick={() => void loadFile()}>
+                  <FontAwesomeIcon icon={Icons.note} /> {t("license.loadFile")}
+                </button>
+              </div>
+              <p className="license-file-formats">{t("license.fileFormats")}</p>
+            </div>
+          )}
         </Modal>
       )}
 

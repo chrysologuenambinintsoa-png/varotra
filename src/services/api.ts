@@ -25,6 +25,7 @@ export interface SalePayload {
   warehouseId: string;
   registerId?: string | null;
   customerId?: string | null;
+  allowCredit?: boolean;
   items: SaleItemPayload[];
   payments: PaymentPayload[];
   note?: string | null;
@@ -42,6 +43,7 @@ export interface SaleResult {
   paidTotal: number;
   changeDue: number;
   creditAdded: number;
+  creditDueDate: string | null;
 }
 
 export interface PermissionView {
@@ -330,8 +332,8 @@ export const api = {
   customersList: (token: string, query?: string, withDebtOnly?: boolean) => invoke<CustomerRow[]>("customers_list", { token, query, withDebtOnly }),
   customerSave: (token: string, customer: unknown) => invoke<string>("customer_save", { token, customer }),
   customerPay: (token: string, input: unknown) => invoke<string>("customer_pay", { token, input }),
-  customerStatement: (token: string, customerId: string, from: string, to: string) => invoke<Array<{ date: string; label: string; debit: number; credit: number }>>("customer_statement", { token, customerId, from, to }),
-  customerDebts: (token: string) => invoke<Array<{ id: string; name: string; phone: string | null; balance: number; creditLimit: number }>>("customer_debts", { token }),
+  customerStatement: (token: string, customerId: string, from: string, to: string) => invoke<Array<{ date: string; label: string; debit: number; credit: number; dueDate: string | null; kind: "sale_credit" | "payment" | "refund" }>>("customer_statement", { token, customerId, from, to }),
+  customerDebts: (token: string) => invoke<Array<{ id: string; name: string; phone: string | null; balance: number; creditLimit: number; creditDays: number }>>("customer_debts", { token }),
 
   // achats
   poCreate: (token: string, input: unknown) => invoke<{ id: string; poNo: string; totalAmount: number; taxTotal: number }>("po_create", { token, input }),
@@ -486,7 +488,7 @@ export interface SupplierDashboardSummary {
 export interface SupplierDocRow { id: string; supplierId: string; docType: string; fileName: string; path: string; docDate: string | null; amount: number | null; currency: string | null; extracted: Record<string, unknown> | null; status: string; notes: string | null; createdAt: string; }
 export interface CustomerRow {
   id: string; name: string; phone: string | null; email: string | null; address: string | null; city: string | null;
-  notes: string | null; creditLimit: number; balance: number; totalPurchases: number;
+  notes: string | null; creditLimit: number; creditDays: number; balance: number; totalPurchases: number;
   purchaseCount: number; monthPurchases: number;
 }
 export interface PoRow { id: string; poNo: string; supplierId: string; supplierName: string; warehouseId: string; status: string; orderDate: string; expectedDate: string | null; totalAmount: number; itemsCount: number; receivedItems: number; }
@@ -520,7 +522,7 @@ export interface ReportProductRow { product: string; quantity: number; revenue: 
 export interface ReportMarginRow { product: string; revenueHt: number; cost: number; margin: number; marginPctScaled: number; }
 export interface ReportEmployeeRow { employee: string; salesCount: number; revenue: number; avgBasket: number; }
 export interface ReportStockData { valuation: ValuationRow; items: StockLevelRow[]; total: number; }
-export interface CustomerDebtRow { id: string; name: string; phone: string | null; balance: number; creditLimit: number; }
+export interface CustomerDebtRow { id: string; name: string; phone: string | null; balance: number; creditLimit: number; creditDays: number; }
 export interface SupplierDebtRow { id: string; name: string; balance: number; creditDays: number; }
 export interface AccountRow { code: string; name: string; accType: string; isActive: boolean; }
 export interface JournalRow { id: string; code: string; name: string; }

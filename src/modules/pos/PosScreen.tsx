@@ -43,6 +43,7 @@ export function PosModule() {
   const [currentSession, setCurrentSession] = useState<CashSessionRow | null>(null);
   const [paymentModes, setPaymentModes] = useState<PaymentModeRow[]>([]);
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [creditMode, setCreditMode] = useState(false);
   const [held, setHeld] = useState<Array<{ id: string; name: string; payload: string; userName: string; createdAt: string }>>([]);
   const [heldOpen, setHeldOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
@@ -57,6 +58,7 @@ export function PosModule() {
     [app.mainCurrency],
   );
   const totals = computeTotals(cart.lines, cart.payments);
+  const selectedCustomer = customers.find((customer) => customer.id === cart.customerId);
   const mobileMoneyModes = paymentModes.filter((mode) =>
     ["mvola", "airtel_money", "orange_money"].includes(mode.code),
   );
@@ -190,6 +192,7 @@ export function PosModule() {
 
   const clearCart = () => {
     cart.clear();
+    setCreditMode(false);
     setActiveLineIndex(null);
     setKeypadValue("1");
     setQuantityEntryFresh(true);
@@ -401,8 +404,30 @@ export function PosModule() {
       setSessionModal("open");
       return;
     }
+    if (totals.remaining > 0 && !creditMode) {
+      toastWarning(t("pos.creditActionRequired"));
+      return;
+    }
     if (totals.remaining > 0 && !cart.customerId) {
-      toastWarning(t("pos.remaining") + " : " + money(totals.remaining));
+      setCustomerOpen(true);
+      toastWarning(t("pos.creditSelectCustomer"));
+      return;
+    }
+    if (totals.remaining > 0) {
+      const customer = customers.find((item) => item.id === cart.customerId);
+      if (!customer) {
+        setCustomerOpen(true);
+        toastError(t("pos.creditCustomerUnavailable"));
+        return;
+      }
+      const availableCredit = Math.max(0, customer.creditLimit - customer.balance);
+      if (totals.remaining > availableCredit) {
+        toastError(t("pos.creditLimitExceeded", { available: money(availableCredit) }));
+        return;
+      }
+    }
+    if (creditMode && !session.can("pos.credit")) {
+      toastError(t("pos.creditPermissionRequired"));
       return;
     }
     setBusy(true);
@@ -411,6 +436,7 @@ export function PosModule() {
         warehouseId,
         registerId,
         customerId: cart.customerId,
+        allowCredit: creditMode,
         items: cart.lines.map((l) => ({
           productId: l.productId,
           variantId: l.variantId,
@@ -429,12 +455,21 @@ export function PosModule() {
       };
       const result = await api.saleCreate(session.token, input);
       setLastSale(result);
-      toastSuccess(t("pos.saleDone"), t("pos.saleDoneDetail", { no: result.saleNo, change: money(result.changeDue) }));
+      toastSuccess(
+        t("pos.saleDone"),
+        result.creditAdded > 0
+          ? t("pos.saleDoneCreditDetail", {
+              no: result.saleNo,
+              amount: money(result.creditAdded),
+              dueDate: result.creditDueDate ?? "—",
+            })
+          : t("pos.saleDoneDetail", { no: result.saleNo, change: money(result.changeDue) }),
+      );
       clearCart();
       await Promise.all([loadProducts(), refreshHeld()]);
       try {
         if (app.settings["app.pos.document_type"] === "invoice") {
-          const b64 = await api.invoicePdf(session.token, result.saleId, "a5");
+          const b64 = await api.invoicePdf(session.token, result.saleId, "a4");
           await printInvoiceHtml(b64);
         } else {
           const format = app.settings["app.ticket.format"] === "ticket58" ? "ticket58" : "ticket80";
@@ -722,6 +757,12 @@ export function PosModule() {
                 )}
               </>
             )}
+            {creditMode && totals.remaining > 0 && (
+              <div className="tot-row text-red">
+                <span>{t("pos.credit")}</span>
+                <span>{money(totals.remaining)}</span>
+              </div>
+            )}
           </div>
           <div className="cart-actions">
             <div className="pay-row">
@@ -758,7 +799,7 @@ export function PosModule() {
             </button>
             <button className="btn ghost sm" onClick={() => setCustomerOpen(true)}>
               <FontAwesomeIcon icon={Icons.customers} /> {cart.customerName || t("pos.walkIn")}
-              {cart.customerId && <Badge tone="blue">{t("pos.creditNote", { limit: money(customers.find((c) => c.id === cart.customerId)?.creditLimit ?? 0) })}</Badge>}
+              {selectedCustomer && <Badge tone="blue">{t("pos.creditNote", { limit: money(Math.max(0, selectedCustomer.creditLimit - selectedCustomer.balance)) })}</Badge>}
             </button>
           </div>
         </div>
@@ -783,6 +824,19 @@ export function PosModule() {
         <button type="button" className="pos-reference-action" disabled={cart.lines.length === 0} onClick={() => quickPayment("Carte")}>
           Carte
         </button>
+        {session.can("pos.credit") && (
+          <button
+            type="button"
+            className={`pos-reference-action${creditMode ? " active" : ""}`}
+            disabled={cart.lines.length === 0 || busy}
+            onClick={() => {
+              if (creditMode) setCreditMode(false);
+              else { setCreditMode(true); setCustomerOpen(true); }
+            }}
+          >
+            {t("pos.credit")}
+          </button>
+        )}
         <button type="button" className="pos-reference-action" onClick={applyCartDiscount}>
           {t("pos.discount")} 5 %
         </button>
@@ -819,7 +873,7 @@ export function PosModule() {
                 className="btn ghost"
                 onClick={async () => {
                   try {
-                    const b64 = await api.invoicePdf(session.token!, lastSale.saleId, "a5");
+                    const b64 = await api.invoicePdf(session.token!, lastSale.saleId, "a4");
                     printInvoiceHtml(b64);
                   } catch (e) {
                     toastError((e as Error).message);
@@ -835,8 +889,21 @@ export function PosModule() {
           }
         >
           <div style={{ textAlign: "center", padding: "10px 0" }}>
-            <div className="muted">{t("pos.saleDoneDetail", { no: lastSale.saleNo, change: money(lastSale.changeDue) })}</div>
-            <div style={{ fontSize: 40, fontWeight: 800, color: "var(--accent)", margin: "10px 0" }}>{money(lastSale.changeDue)}</div>
+            <div className="muted">
+              {lastSale.creditAdded > 0
+                ? t("pos.saleDoneCreditDetail", {
+                    no: lastSale.saleNo,
+                    amount: money(lastSale.creditAdded),
+                    dueDate: lastSale.creditDueDate ?? "—",
+                  })
+                : t("pos.saleDoneDetail", { no: lastSale.saleNo, change: money(lastSale.changeDue) })}
+            </div>
+            <div className="muted" style={{ marginTop: 10 }}>
+              {lastSale.creditAdded > 0 ? t("pos.credit") : t("pos.change")}
+            </div>
+            <div style={{ fontSize: 40, fontWeight: 800, color: "var(--accent)", margin: "10px 0" }}>
+              {money(lastSale.creditAdded > 0 ? lastSale.creditAdded : lastSale.changeDue)}
+            </div>
             <div className="row" style={{ justifyContent: "center", gap: 16 }}>
               <span><strong>{t("common.total")}</strong> : {money(lastSale.total)}</span>
               <span><strong>{t("pos.received")}</strong> : {money(lastSale.paidTotal)}</span>
@@ -871,14 +938,14 @@ export function PosModule() {
       {/* Sélection client */}
       {customerOpen && (
         <CustomerPicker
+          creditOnly={creditMode}
+          money={money}
+          onCustomersLoaded={setCustomers}
           onClose={() => setCustomerOpen(false)}
-          onSelect={async (c) => {
+          onSelect={(c) => {
             cart.setCustomer(c?.id ?? null, c?.name ?? null);
+            setCreditMode(creditMode && Boolean(c));
             setCustomerOpen(false);
-            if (c && session.token) {
-              const list = await api.customersList(session.token, "");
-              setCustomers(list);
-            }
           }}
         />
       )}
@@ -1038,18 +1105,46 @@ function CartLineRow(props: {
   );
 }
 
-function CustomerPicker(props: { onClose: () => void; onSelect: (c: CustomerRow | null) => Promise<void> | void }) {
+function CustomerPicker(props: {
+  creditOnly: boolean;
+  money: (amount: number) => string;
+  onCustomersLoaded: (customers: CustomerRow[]) => void;
+  onClose: () => void;
+  onSelect: (customer: CustomerRow | null) => void;
+}) {
   const { t } = useTranslation();
   const session = useSession();
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<CustomerRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
+    let active = true;
     (async () => {
-      if (!session.token) return;
-      setRows(await api.customersList(session.token, query));
+      if (!session.token) {
+        setRows([]);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      try {
+        const customers = await api.customersList(session.token, query);
+        if (!active) return;
+        setRows(customers);
+        props.onCustomersLoaded(customers);
+      } catch (error) {
+        if (active) toastError((error as Error).message);
+      } finally {
+        if (active) setLoading(false);
+      }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+    return () => { active = false; };
+  }, [props.onCustomersLoaded, query, session.token]);
+
+  const visibleRows = props.creditOnly
+    ? rows.filter((customer) => customer.creditLimit > customer.balance)
+    : rows;
+
   return (
     <Modal title={t("pos.selectCustomer")} onClose={props.onClose}>
       <div className="search-box mb-2">
@@ -1057,20 +1152,29 @@ function CustomerPicker(props: { onClose: () => void; onSelect: (c: CustomerRow 
         <input className="input" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("common.search")} />
       </div>
       <div style={{ maxHeight: 300, overflowY: "auto" }}>
-        <div className="row" style={{ padding: "8px 4px", borderBottom: "1px solid var(--border)" }}>
-          <button className="btn ghost sm" onClick={() => void props.onSelect(null)}>
-            <FontAwesomeIcon icon={Icons.users} /> {t("pos.walkIn")}
-          </button>
-        </div>
-        {rows.map((c) => (
+        {!props.creditOnly && (
+          <div className="row" style={{ padding: "8px 4px", borderBottom: "1px solid var(--border)" }}>
+            <button className="btn ghost sm" onClick={() => props.onSelect(null)}>
+              <FontAwesomeIcon icon={Icons.users} /> {t("pos.walkIn")}
+            </button>
+          </div>
+        )}
+        {loading ? <Spinner label={t("common.loading")} /> : visibleRows.length === 0 ? (
+          <EmptyState
+            icon="customers"
+            title={props.creditOnly ? t("pos.noCreditCustomers") : t("common.noResults")}
+          />
+        ) : visibleRows.map((c) => (
           <div key={c.id} className="row" style={{ padding: "8px 4px", borderBottom: "1px solid var(--border)", cursor: "pointer" }} onClick={() => void props.onSelect(c)}>
             <div style={{ minWidth: 0 }}>
               <strong className="tiny">{c.name}</strong>
               <div className="tiny muted">{c.phone ?? "—"}</div>
             </div>
             <span className="spacer" />
-            {c.balance > 0 && <Badge tone="red">{t("customers.balance")} : {c.balance}</Badge>}
-            <Badge tone="gray">{t("customers.creditLimit")} : {c.creditLimit}</Badge>
+            {c.balance > 0 && <Badge tone="red">{t("customers.balance")} : {props.money(c.balance)}</Badge>}
+            <Badge tone="gray">{t("customers.creditLimit")} : {props.money(c.creditLimit)}</Badge>
+            <Badge tone="green">{t("pos.creditAvailable")} : {props.money(Math.max(0, c.creditLimit - c.balance))}</Badge>
+            <span className="tiny muted">{t("customers.creditDays", { count: c.creditDays })}</span>
           </div>
         ))}
       </div>

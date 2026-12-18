@@ -658,6 +658,7 @@ fn test_full_sale_flow() {
         warehouse_id: wh.clone(),
         register_id: None,
         customer_id: None,
+        allow_credit: false,
         items: vec![
             sales::SaleItemInput {
                 product_id: p1.clone(),
@@ -760,6 +761,7 @@ fn test_sale_change_money_returned() {
         warehouse_id: wh.clone(),
         register_id: None,
         customer_id: None,
+        allow_credit: false,
         items: vec![sales::SaleItemInput {
             product_id: p.clone(),
             variant_id: None,
@@ -798,6 +800,7 @@ fn test_credit_sale_requires_customer_and_updates_debt() {
         city: None,
         notes: None,
         credit_limit: 100_000_000, // 100 000 Ar
+        credit_days: 45,
     };
     let cid = partners::save_customer(&conn, &customer).expect("client créé");
     {
@@ -809,6 +812,7 @@ fn test_credit_sale_requires_customer_and_updates_debt() {
         warehouse_id: wh.clone(),
         register_id: None,
         customer_id: Some(cid.clone()),
+        allow_credit: true,
         items: vec![sales::SaleItemInput {
             product_id: p.clone(),
             variant_id: None,
@@ -821,10 +825,28 @@ fn test_credit_sale_requires_customer_and_updates_debt() {
         note: None,
         held_basket_id: None,
     };
+    let mut without_credit_action = input.clone();
+    without_credit_action.allow_credit = false;
+    {
+        let tx = conn.transaction().unwrap();
+        assert!(
+            sales::create_sale(&tx, &store, &without_credit_action, "admin-1", true).is_err(),
+            "un solde impayé exige l'action crédit explicite"
+        );
+    }
     let tx = conn.transaction().unwrap();
     let result = sales::create_sale(&tx, &store, &input, "admin-1", true).expect("vente à crédit");
     assert_eq!(result.total, 10_000_000, "5 × 2 000 Ar");
+    let expected_due_date = varotra_core::util::add_days(&varotra_core::util::today(), 45);
+    assert_eq!(
+        result.credit_due_date.as_deref(),
+        Some(expected_due_date.as_str())
+    );
+    let sale_id = result.sale_id.clone();
     tx.commit().unwrap();
+    let sale_details = sales::get_sale(&conn, &sale_id).expect("détail de vente");
+    assert_eq!(sale_details["creditDueDate"], expected_due_date);
+    assert_eq!(sale_details["creditAmount"], 10_000_000);
     // dette client enregistrée
     let balance: i64 = conn
         .query_row("SELECT balance FROM customers WHERE id=?1", [&cid], |r| {
@@ -832,11 +854,16 @@ fn test_credit_sale_requires_customer_and_updates_debt() {
         })
         .unwrap();
     assert_eq!(balance, 10_000_000, "solde dû 10 000 Ar");
+    let statement = partners::customer_statement(&conn, &cid, "", &varotra_core::util::today())
+        .expect("relevé complet");
+    assert_eq!(statement[0]["dueDate"], expected_due_date);
+    assert_eq!(statement[0]["kind"], "sale_credit");
     // dépassement de limite refusé : nouvelle vente au-delà de la limite
     let input2 = sales::NewSaleInput {
         warehouse_id: wh.clone(),
         register_id: None,
         customer_id: Some(cid.clone()),
+        allow_credit: true,
         items: vec![sales::SaleItemInput {
             product_id: p.clone(),
             variant_id: None,
@@ -1596,6 +1623,7 @@ fn test_trial_balance_balanced() {
         warehouse_id: wh.clone(),
         register_id: None,
         customer_id: None,
+        allow_credit: false,
         items: vec![sales::SaleItemInput {
             product_id: p.clone(),
             variant_id: None,
