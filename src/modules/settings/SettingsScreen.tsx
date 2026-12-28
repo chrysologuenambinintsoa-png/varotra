@@ -17,7 +17,7 @@ import { DeviceManagement } from "@/modules/settings/DeviceManagement";
 
 type Section = "home" | "system" | "store" | "pos" | "stock" | "currencies" | "security" | "team" | "devices" | "maintenance";
 
-export function SettingsModule() {
+export function SettingsModule(props: { onStoreDeleted: () => Promise<void> }) {
   const { t } = useTranslation();
   const session = useSession();
   const [section, setSection] = useState<Section>("home");
@@ -98,6 +98,7 @@ export function SettingsModule() {
                 integrity={integrity}
                 setIntegrity={setIntegrity}
                 appInfo={appInfo}
+                onStoreDeleted={props.onStoreDeleted}
               />
             )}
           </div>
@@ -1418,6 +1419,7 @@ function MaintenanceSection(props: {
   integrity: string | null;
   setIntegrity: (v: string) => void;
   appInfo: { version: string; dataDir: string } | null;
+  onStoreDeleted: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const app = useApp();
@@ -1581,8 +1583,7 @@ function MaintenanceSection(props: {
                     } else {
                       await api.deleteStoreAccount(session.token);
                       toastSuccess(t("settings.maintenance.storeDeleted"));
-                      await session.logout();
-                      window.location.reload();
+                      await props.onStoreDeleted();
                     }
                   } catch (e) {
                     toastError((e as Error).message);

@@ -1,0 +1,8 @@
+# Surcharge réservée au développement local du portail.
+# Utiliser avec docker-compose.yml; ne pas utiliser en production.
+services:
+  server:
+    environment:
+      VAROTRA_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      CLOUDFLARE_TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+      VAROTRA_PORTAL_TURNSTILE_DISABLED: "false"

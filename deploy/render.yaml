@@ -15,7 +15,15 @@ services:
       - key: VAROTRA_JWT_SECRET
         generateValue: true
       - key: VAROTRA_ALLOWED_ORIGINS
-        value: https://app.varotra.site,https://www.varotra.site
+        value: https://varotra.site,https://app.varotra.site,https://www.varotra.site
+      - key: VAROTRA_PLATFORM_ADMIN_EMAILS
+        sync: false
+      - key: VAROTRA_LICENSE_SIGNING_KEY_B64
+        sync: false
+      - key: CLOUDFLARE_TURNSTILE_SECRET_KEY
+        sync: false
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
       - key: VAROTRA_SWAGGER_ENABLED
         value: "false"
       - key: VAROTRA_ACCESS_TTL_SECS

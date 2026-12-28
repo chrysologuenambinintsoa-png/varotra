@@ -3,8 +3,8 @@
 Cette configuration cible :
 
 - `https://api.varotra.site` : API Rust sur Render ;
-- `https://app.varotra.site` : application web ou console d'administration sur Vercel ;
-- `https://www.varotra.site` : site vitrine sur Vercel ;
+- `https://varotra.site` : site public, espace client et administration sur Vercel ;
+- `https://app.varotra.site` : application web ou console d'administration ;
 - Supabase PostgreSQL ;
 - Backblaze B2 pour les fichiers ;
 - Brevo pour les emails transactionnels.
@@ -38,10 +38,10 @@ Le serveur applique automatiquement les migrations SQLx au démarrage.
 2. Renseigner `VAROTRA_DATABASE_URL` avec la chaîne Supabase.
 3. Render peut générer `VAROTRA_JWT_SECRET`; ne jamais utiliser une valeur
    publique ou prédictible.
-4. Vérifier que `VAROTRA_ALLOWED_ORIGINS` contient exactement :
+4. Vérifier que `VAROTRA_ALLOWED_ORIGINS` contient les origines publiées :
 
 ```text
-https://app.varotra.site,https://www.varotra.site
+https://varotra.site,https://app.varotra.site,https://www.varotra.site
 ```
 
 5. Déployer et vérifier :
@@ -65,15 +65,58 @@ Dans Render, ajouter `api.varotra.site`, puis créer chez le registrar le DNS
 indiqué par Render. Attendre la validation TLS. Ne pas exposer l'URL Render
 publique comme URL finale.
 
-## 3. Vercel — site vitrine
+## 3. Vercel — portail web
 
-Le site vitrine doit être créé dans un projet Vercel séparé. Il doit utiliser
-`www.varotra.site` comme domaine personnalisé. Ajouter une redirection
-`varotra.site` vers `https://www.varotra.site`.
+Sélectionner `varotraportal` comme répertoire racine du projet Vercel (Root
+Directory), ou définir explicitement le build depuis ce dossier. La commande
+`npm run build` produit `dist`, qui est configuré dans
+[`../varotraportal/vercel.json`](../varotraportal/vercel.json). Associer
+`varotra.site` et `www.varotra.site` à ce projet. Les chemins SPA sont redirigés
+vers `index.html` sans rediriger les fichiers statiques.
+Le client React sert le portail public, la demande de licence et l'administration
+sur ces noms d'hôte. Conserver `app.varotra.site` si une autre application web
+est publiée séparément.
 
-Le projet `app.varotra.site` doit être séparé si l'interface web est publiée.
-Il ne doit pas contenir les secrets du backend. Toute URL API doit être
-configurée comme variable publique uniquement si elle ne contient aucun secret.
+Définir `VITE_PORTAL_API_BASE_URL=https://api.varotra.site` pour le build du
+portail. `VITE_LICENSE_API_BASE_URL` reste disponible pour les intégrations
+desktop existantes et peut être configuré séparément afin d'éviter toute
+contradiction entre les builds web et logiciel. Ces variables sont publiques et
+ne doivent contenir aucun secret.
+Dans Vercel, définir aussi `VITE_CLOUDFLARE_TURNSTILE_SITE_KEY` avec la clé de
+site Turnstile, et les paramètres publics `VITE_FIREBASE_*` utilisés par Google
+Authentication. La clé publique VAPID (`VITE_FIREBASE_VAPID_KEY`) ne remplace pas
+la clé privée du compte de service Firebase.
+
+Dans Render, configurer `CLOUDFLARE_TURNSTILE_SECRET_KEY` et
+`FIREBASE_WEB_API_KEY` comme secrets/variables serveur. Ne jamais mettre la clé
+Turnstile secrète ou un compte de service Firebase dans une variable `VITE_*`.
+
+Le CTA Windows télécharge directement le MSI `public/downloads/VAROTRA-1.0.0-windows-x64.msi`.
+Ne remplacez ce fichier que par un installateur vérifié et signé, et mettez à
+jour le nom et la version affichés dans le portail. L'installateur actuellement
+fourni n'est pas signé numériquement.
+
+Pour activer le téléchargement Android après publication d'un APK, définir au
+build Vercel `VITE_ANDROID_DOWNLOAD_URL` avec son URL HTTPS publique. Sans cette
+variable, le portail indique que l'application Android n'est pas encore
+disponible. Ne configurez que des URL publiques vérifiées, sans secret.
+
+Ne jamais placer de secret serveur ni d'email d'administration en `VITE_*` : les
+vérifications des routes admin ont lieu exclusivement côté API.
+
+Configurer également des limites de débit/WAF côté fournisseur DNS/CDN pour
+`/v1/portal/captcha`, `/v1/portal/auth/*`, `/v1/auth/register` et
+`/v1/auth/login`. Le dernier couple d'URL reste nécessaire à l'application
+desktop et ne passe pas par le CAPTCHA graphique du portail.
+
+Avant le lancement, inscrire l'email du compte d'administration dans
+`VAROTRA_PLATFORM_ADMIN_EMAILS` sur Render. Ce compte doit utiliser un mot de
+passe fort et le code 2FA par email; ne donnez pas ce droit aux utilisateurs.
+Configurer `VAROTRA_LICENSE_SIGNING_KEY_B64` dans le gestionnaire de secrets
+Render uniquement, avec la clé privée Ed25519 correspondant à la clé publique
+intégrée à l'application livrée. Ne la mettre ni dans Vercel, ni dans Git, ni
+dans les journaux. Pour un déploiement à grande échelle, préférer un service
+de signature/KMS isolé à une clé exportable dans une variable d'environnement.
 
 ## 4. DNS et emails
 
@@ -108,8 +151,8 @@ VAROTRA_SUPPORT_EMAIL=contact@varotra.site
 ```
 
 Le client [email.rs](../varotra-server/src/email.rs) utilise l'API Brevo et
-échappe les contenus HTML. Les templates métier doivent être ajoutés avant
-l'ouverture des parcours qui envoient des emails.
+échappe les contenus HTML. Les demandes et décisions du portail sont enregistrées
+dans une outbox transactionnelle réessayée par le serveur.
 
 La connexion centrale utilise Brevo pour envoyer un code temporaire de 9
 caractères au format `XXX-XXX-XXX`. Le code expire après 10 minutes, les
@@ -136,14 +179,21 @@ Les routes `/v1/files`, `/v1/files/{id}` utilisent une authentification Bearer,
 limitent les fichiers à 10 Mo et enregistrent les métadonnées dans PostgreSQL.
 La clé B2 reste uniquement côté serveur.
 
-## 7. Premier compte client
+## 7. Demande de licence et modération
 
-L'application ne possède pas de compte ni d'interface d'administration VAROTRA.
-Chaque client crée son compte propriétaire depuis **Plateforme → Connexion au
-serveur central → Créer un compte propriétaire** dans l'application. Après
-connexion et vérification par code e-mail, il crée ses établissements, gère les
-employés et associe les postes. Les ventes restent locales et se synchronisent
-vers le serveur central lorsque le réseau est disponible.
+Le portail à `https://varotra.site` affiche les forfaits, les demandes clients,
+l'état de chaque demande et un espace de modération. Les connexions nécessitent
+un CAPTCHA de 9 caractères et le code 2FA existant envoyé par email. Après
+approbation, l'API signe une licence annuelle, associe le forfait au compte et
+à l'établissement, et rend le fichier téléchargeable pendant 24 heures. Le
+nettoyage serveur supprime ensuite le fichier et le jeton du stockage de demandes.
+
+La page admin n'est visible que si l'API reconnaît l'email du compte dans
+`VAROTRA_PLATFORM_ADMIN_EMAILS`. Les refus, suspensions et réactivations sont
+journalisés; désactiver un compte révoque ses sessions, suspend ses établissements
+et licences, et révoque ses appareils. Les ventes restent locales hors connexion :
+une suspension ne peut donc pas prendre effet sur un appareil qui ne contacte pas
+le serveur; elle s'applique lors de sa prochaine opération en ligne.
 
 ## 8. Secrets et rotation
 
@@ -151,6 +201,8 @@ Conserver tous les secrets dans le gestionnaire de variables de Render :
 
 - `VAROTRA_DATABASE_URL` ;
 - `VAROTRA_JWT_SECRET` ;
+- `VAROTRA_LICENSE_SIGNING_KEY_B64` ;
+- `VAROTRA_PLATFORM_ADMIN_EMAILS` ;
 - `BREVO_API_KEY` ;
 - `B2_APPLICATION_KEY`.
 
@@ -184,7 +236,11 @@ public si la documentation ne doit pas être exposée.
 - [ ] Supabase créé avec TLS et sauvegardes testées.
 - [ ] API déployée sur Render et `health/ready` valide.
 - [ ] `api.varotra.site` configuré avec HTTPS.
-- [ ] `www.varotra.site` et `app.varotra.site` configurés sur Vercel.
+- [ ] `varotra.site` configuré sur Vercel avec sortie `dist` et réécriture SPA.
+- [ ] `VITE_LICENSE_API_BASE_URL` pointe vers l'API de production.
+- [ ] Clé Ed25519 de signature présente uniquement dans le gestionnaire de secrets API.
+- [ ] Emails admin explicitement autorisés et protégés par 2FA.
+- [ ] Limites de débit/WAF activées sur les routes d'authentification publiques.
 - [ ] CORS limité aux domaines autorisés.
 - [ ] Compte administrateur initial créé puis jeton bootstrap supprimé.
 - [ ] Brevo vérifié avec SPF, DKIM et DMARC.

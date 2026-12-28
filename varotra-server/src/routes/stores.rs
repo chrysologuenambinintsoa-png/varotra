@@ -119,6 +119,18 @@ pub async fn create_store(
     }
     let owner_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| AppError::Unauthorized("compte invalide".to_string()))?;
+    let duplicate_name: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM stores WHERE owner_account_id = $1 AND status = 'active' AND lower(btrim(name)) = lower(btrim($2)))",
+    )
+    .bind(owner_id)
+    .bind(&name)
+    .fetch_one(&state.pool)
+    .await?;
+    if duplicate_name {
+        return Err(AppError::Conflict(
+            "un établissement portant ce nom existe déjà pour ce compte".to_string(),
+        ));
+    }
     let store_id = Uuid::new_v4();
     let store_code = generate_store_code();
     let now = Utc::now();

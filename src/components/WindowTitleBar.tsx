@@ -39,7 +39,7 @@ export function WindowTitleBar() {
   return (
     <header className="window-titlebar">
       <div className="window-titlebar-drag" />
-      <div className="window-titlebar-controls">
+      <div className="window-titlebar-controls window-controls">
         {win && <>
         <button className="window-btn" onClick={() => void win.minimize()} title={t("layout.minimize")} aria-label={t("layout.minimize")}>
           <FontAwesomeIcon icon={Icons.minimize} />

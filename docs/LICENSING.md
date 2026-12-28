@@ -15,6 +15,14 @@
 
 ## Outil éditeur (tools/license-generator)
 
+Le portail web de production utilise la même clé publique intégrée et les mêmes
+plans cloud. Les demandes sont soumises sur `https://varotra.site`; un administrateur
+autorisé les approuve dans l'espace admin, et le serveur signe une licence annuelle.
+La clé privée doit correspondre à `LICENSE_PUBLIC_KEY_B64` et rester exclusivement
+dans le gestionnaire de secrets du service d'émission. Un fichier approuvé peut être
+téléchargé depuis l'espace client pendant 24 heures; après cette échéance le serveur
+supprime son jeton et son fichier de la demande.
+
 ```powershell
 $keyDir = Join-Path $env:LOCALAPPDATA 'VAROTRA\license-keys'
 if (-not (Test-Path (Join-Path $keyDir 'varotra-private.b64'))) {

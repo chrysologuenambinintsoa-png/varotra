@@ -130,38 +130,33 @@ export function DashboardModule(props: { onView: (v: ViewKey) => void }) {
       </div>
 
       {session.can("customers.view") && (
-        <section className="card dashboard-credit-debts">
-          <div className="card-head">
-            <h3>{t("customers.debts")}</h3>
-            <div className="row">
-              <Badge tone="red">{money(data?.customerDebts ?? 0)}</Badge>
-              <button className="btn ghost sm" onClick={() => props.onView("customers")}>{t("customers.openFile")}</button>
-            </div>
+        <section className="card dashboard-credit-debts" aria-label={t("customers.debts")}>
+          <div className="card-body">
+            {customerDebtRows === null ? <TableSkeleton rows={3} /> : customerDebtRows.length === 0 ? (
+              <EmptyState icon="wallet" title={t("customers.withoutDebt")} />
+            ) : (
+              <div className="table-wrap">
+                <table className="data">
+                  <thead><tr>
+                    <th>{t("common.name")}</th>
+                    <th className="num">{t("customers.balance")}</th>
+                    <th className="num">{t("customers.availableCredit")}</th>
+                    <th className="num">{t("customers.creditTerm")}</th>
+                  </tr></thead>
+                  <tbody>
+                    {customerDebtRows.slice(0, 5).map((customer) => (
+                      <tr key={customer.id}>
+                        <td><strong>{customer.name}</strong></td>
+                        <td className="num">{money(customer.balance)}</td>
+                        <td className="num">{money(Math.max(0, customer.creditLimit - customer.balance))}</td>
+                        <td className="num">{customer.creditDays} {t("customers.daysUnit")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-          {customerDebtRows === null ? <TableSkeleton rows={3} /> : customerDebtRows.length === 0 ? (
-            <EmptyState icon="wallet" title={t("customers.withoutDebt")} />
-          ) : (
-            <div className="table-wrap">
-              <table className="data">
-                <thead><tr>
-                  <th>{t("common.name")}</th>
-                  <th className="num">{t("customers.balance")}</th>
-                  <th className="num">{t("customers.availableCredit")}</th>
-                  <th className="num">{t("customers.creditTerm")}</th>
-                </tr></thead>
-                <tbody>
-                  {customerDebtRows.slice(0, 5).map((customer) => (
-                    <tr key={customer.id}>
-                      <td><strong>{customer.name}</strong></td>
-                      <td className="num">{money(customer.balance)}</td>
-                      <td className="num">{money(Math.max(0, customer.creditLimit - customer.balance))}</td>
-                      <td className="num">{customer.creditDays} {t("customers.daysUnit")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </section>
       )}
 

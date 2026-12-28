@@ -60,6 +60,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0014_customer_credit_terms",
         include_str!("../../database/migrations/0014_customer_credit_terms.sql"),
     ),
+    (
+        "0015_remove_demo_data",
+        include_str!("../../database/migrations/0015_remove_demo_data.sql"),
+    ),
 ];
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> CoreResult<bool> {
@@ -218,6 +222,110 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn demo_data_migration_removes_only_demo_records() {
+        let mut conn = open_memory().expect("migrate+seed");
+        conn.execute(
+            "DELETE FROM schema_migrations WHERE version='0015_remove_demo_data'",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO warehouses (id, name) VALUES ('demo-wh', 'Demo'), ('real-wh', 'Real');
+             INSERT INTO categories (id, name, created_at, updated_at) VALUES
+               ('demo_c1', 'Épicerie', 'now', 'now'),
+               ('real-category', 'Real category', 'now', 'now');
+             INSERT INTO brands (id, name) VALUES
+               ('demo_b1', 'Demo brand'), ('real-brand', 'Real brand');
+             INSERT INTO suppliers (id, name, created_at, updated_at) VALUES
+               ('demo_s1', 'Demo supplier', 'now', 'now'),
+               ('real-supplier', 'Real supplier', 'now', 'now');
+             INSERT INTO customers (id, name, created_at, updated_at) VALUES
+               ('demo_cu1', 'Demo customer', 'now', 'now'),
+               ('real-customer', 'Real customer', 'now', 'now');
+             INSERT INTO products (id, name, category_id, brand_id, created_at, updated_at) VALUES
+               ('demo_p1', 'Demo product', 'demo_c1', 'demo_b1', 'now', 'now'),
+               ('demo_p2', 'Used demo product', 'demo_c1', 'demo_b1', 'now', 'now'),
+               ('real-product', 'Real product', 'real-category', 'real-brand', 'now', 'now');
+             INSERT INTO stock_levels (id, product_id, warehouse_id, quantity) VALUES
+               ('demo_sl01', 'demo_p1', 'demo-wh', 1000),
+               ('real-stock', 'real-product', 'real-wh', 1000);
+             INSERT INTO product_barcodes (id, product_id, barcode, btype, is_primary) VALUES
+               ('demo_bc1', 'demo_p1', '6001234000017', 'ean13', 1);
+             INSERT INTO stock_lots (id, product_id, warehouse_id, lot_code, quantity, unit_cost, received_at) VALUES
+               ('demo_l1', 'demo_p1', 'demo-wh', 'L-DEMO', 1000, 1, 'now');
+             INSERT INTO stock_movements (id, product_id, warehouse_id, movement_type, quantity, occurred_at, created_at) VALUES
+               ('demo_m01', 'demo_p1', 'demo-wh', 'initial', 1000, 'now', 'now'),
+               ('real-movement', 'demo_p2', 'demo-wh', 'in', 1000, 'now', 'now');",
+        )
+        .unwrap();
+
+        migrate(&mut conn).expect("remove old demo records");
+
+        for (table, prefix) in [
+            ("suppliers", "demo_s%"),
+            ("customers", "demo_cu%"),
+            ("categories", "demo_c%"),
+            ("brands", "demo_b%"),
+            ("stock_levels", "demo_sl%"),
+            ("product_barcodes", "demo_bc%"),
+            ("stock_lots", "demo_l%"),
+            ("stock_movements", "demo_m%"),
+        ] {
+            let count: i64 = conn
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE id LIKE ?1"),
+                    [prefix],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 0, "demo rows remain in {table}");
+        }
+        let (removed_demo_product, retained_used_product): (i64, i64) = conn
+            .query_row(
+                "SELECT
+                    (SELECT COUNT(*) FROM products WHERE id='demo_p1'),
+                    (SELECT COUNT(*) FROM products WHERE id='demo_p2')",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(removed_demo_product, 0);
+        assert_eq!(retained_used_product, 1);
+        let detached_demo_references: (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT category_id, brand_id FROM products WHERE id='demo_p2'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(detached_demo_references, (None, None));
+        let retained: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM products WHERE id='real-product'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(retained, 1);
+        for (table, id) in [
+            ("suppliers", "real-supplier"),
+            ("customers", "real-customer"),
+            ("categories", "real-category"),
+            ("brands", "real-brand"),
+            ("stock_levels", "real-stock"),
+        ] {
+            let count: i64 = conn
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE id=?1"),
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 1, "non-demo row removed from {table}");
+        }
     }
 
     #[test]

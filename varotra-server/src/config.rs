@@ -1,7 +1,36 @@
 //! Configuration du serveur — lue depuis l'environnement, aucun secret dans le code.
 //! Voir `.env.example` à la racine du crate.
 
+use base64::Engine;
+use ed25519_dalek::SigningKey;
 use std::env;
+use std::fmt;
+use zeroize::Zeroize;
+
+#[derive(Clone)]
+pub struct SecretString(String);
+
+impl SecretString {
+    fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretString {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SecretString([REDACTED])")
+    }
+}
+
+impl Drop for SecretString {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -19,10 +48,14 @@ pub struct Config {
     pub license_grace_days: i64,
     /// Origines navigateur autorisées (app.varotra.site, www.varotra.site).
     pub allowed_origins: Vec<String>,
+    pub firebase_web_api_key: Option<String>,
+    pub cloudflare_turnstile_secret_key: Option<SecretString>,
     pub brevo_api_key: Option<String>,
     pub brevo_sender_email: Option<String>,
     pub brevo_sender_name: String,
     pub support_email: String,
+    pub platform_admin_emails: Vec<String>,
+    pub license_signing_key_b64: Option<SecretString>,
     pub b2_key_id: Option<String>,
     pub b2_application_key: Option<String>,
     pub b2_bucket_id: Option<String>,
@@ -64,6 +97,33 @@ impl Config {
                 "BREVO_API_KEY et BREVO_SENDER_EMAIL doivent être définis ensemble".to_string(),
             );
         }
+        let platform_admin_emails = parse_csv("VAROTRA_PLATFORM_ADMIN_EMAILS")
+            .into_iter()
+            .map(|email| email.to_ascii_lowercase())
+            .collect();
+        let license_signing_key_b64 = optional_env("VAROTRA_LICENSE_SIGNING_KEY_B64");
+        let firebase_web_api_key = optional_env("FIREBASE_WEB_API_KEY");
+        let cloudflare_turnstile_secret_key =
+            optional_env("CLOUDFLARE_TURNSTILE_SECRET_KEY").map(SecretString::new);
+        if let Some(encoded) = &license_signing_key_b64 {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .map_err(|_| "VAROTRA_LICENSE_SIGNING_KEY_B64 invalide".to_string())?;
+            let mut secret: [u8; 32] = bytes.try_into().map_err(|_| {
+                "VAROTRA_LICENSE_SIGNING_KEY_B64 doit encoder 32 octets".to_string()
+            })?;
+            let signing = SigningKey::from_bytes(&secret);
+            secret.zeroize();
+            let embedded = base64::engine::general_purpose::STANDARD
+                .decode(varotra_core::LICENSE_PUBLIC_KEY_B64)
+                .map_err(|_| "clé publique intégrée invalide".to_string())?;
+            if signing.verifying_key().as_bytes().as_slice() != embedded.as_slice() {
+                return Err(
+                    "la clé privée d'émission ne correspond pas à la clé publique intégrée"
+                        .to_string(),
+                );
+            }
+        }
         let b2_key_id = optional_env("B2_KEY_ID");
         let b2_application_key = optional_env("B2_APPLICATION_KEY");
         let b2_bucket_id = optional_env("B2_BUCKET_ID");
@@ -95,12 +155,16 @@ impl Config {
             refresh_ttl_secs: parse_env_i64("VAROTRA_REFRESH_TTL_SECS", 30 * 24 * 3600),
             license_grace_days: parse_env_i64("VAROTRA_LICENSE_GRACE_DAYS", 7),
             allowed_origins,
+            firebase_web_api_key,
+            cloudflare_turnstile_secret_key,
             brevo_api_key,
             brevo_sender_email,
             brevo_sender_name: env::var("BREVO_SENDER_NAME")
                 .unwrap_or_else(|_| "VAROTRA".to_string()),
             support_email: env::var("VAROTRA_SUPPORT_EMAIL")
                 .unwrap_or_else(|_| "contact@varotra.site".to_string()),
+            platform_admin_emails,
+            license_signing_key_b64: license_signing_key_b64.map(SecretString::new),
             b2_key_id,
             b2_application_key,
             b2_bucket_id,
@@ -177,5 +241,13 @@ mod tests {
         env::set_var("PORT", "10000");
         assert_eq!(bind_addr_from_env(), "0.0.0.0:10000");
         env::remove_var("PORT");
+    }
+
+    #[test]
+    fn secret_string_ne_se_revele_pas_dans_debug() {
+        assert_eq!(
+            format!("{:?}", SecretString::new("secret-de-test".to_string())),
+            "SecretString([REDACTED])"
+        );
     }
 }

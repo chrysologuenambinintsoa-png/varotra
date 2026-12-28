@@ -85,6 +85,7 @@ export class CloudClient {
     this.deviceToken = null;
     this.api = {
       register: (body) => this.request("POST", "/auth/register", { body, auth: false }),
+      emailAvailability: (email) => this.request("GET", `/auth/email-availability?email=${encodeURIComponent(email)}`, { auth: false }),
       login: (body) => this.request("POST", "/auth/login", { body, auth: false }),
       resendTwoFactor: (body) => this.request("POST", "/auth/two-factor/resend", { body, auth: false }),
       verifyTwoFactor: async (body) => {

@@ -30,10 +30,14 @@ fn test_config() -> Config {
         refresh_ttl_secs: 2_592_000,
         license_grace_days: 7,
         allowed_origins: vec!["http://localhost:1420".to_string()],
+        firebase_web_api_key: None,
+        cloudflare_turnstile_secret_key: None,
         brevo_api_key: None,
         brevo_sender_email: None,
         brevo_sender_name: "VAROTRA".to_string(),
         support_email: "contact@varotra.site".to_string(),
+        platform_admin_emails: vec![],
+        license_signing_key_b64: None,
         b2_key_id: None,
         b2_application_key: None,
         b2_bucket_id: None,
@@ -130,7 +134,7 @@ async fn inscription_refuse_un_email_deja_utilise() {
         None,
         Some(json!({
             "email": email.to_uppercase(),
-            "password": "mot-de-passe-2026",
+            "password": "Mot-de-passe-2026",
             "full_name": "Test Intégration"
         })),
     )
@@ -151,7 +155,7 @@ async fn register(app: &axum::Router, email: &str) -> UserCtx {
         "POST",
         "/v1/auth/register",
         None,
-        Some(json!({ "email": email, "password": "mot-de-passe-2026", "full_name": "Test Intégration" })),
+        Some(json!({ "email": email, "password": "Mot-de-passe-2026", "full_name": "Test Intégration" })),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "register {email} : {body}");
@@ -1092,7 +1096,7 @@ async fn portail_fournisseur_cycle_complet() {
         "/v1/auth/register-supplier",
         None,
         Some(json!({
-            "email": supplier_email, "password": "mot-de-passe-fournisseur-2026",
+            "email": supplier_email, "password": "Mot-de-passe-fournisseur-2026",
             "company_name": "Fournisseur Riz SARL", "contact_name": "Rakoto Jean",
             "phone": "+261 34 11 222 333", "tax_id": "TIN-2026-RIZ"
         })),
@@ -1105,7 +1109,7 @@ async fn portail_fournisseur_cycle_complet() {
         "POST",
         "/v1/auth/login",
         None,
-        Some(json!({ "email": supplier_email, "password": "mot-de-passe-fournisseur-2026" })),
+        Some(json!({ "email": supplier_email, "password": "Mot-de-passe-fournisseur-2026" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{sup_login}");
@@ -1174,7 +1178,7 @@ async fn portail_fournisseur_cycle_complet() {
         "/v1/auth/register-supplier",
         None,
         Some(
-            json!({ "email": unique("fournisseur2"), "password": "mot-de-passe-fournisseur-2026",
+            json!({ "email": unique("fournisseur2"), "password": "Mot-de-passe-fournisseur-2026",
             "company_name": "Concurrent SARL" }),
         ),
     )
@@ -1451,7 +1455,7 @@ async fn portail_fournisseur_cycle_complet() {
 
     // 15. Isolation : le fournisseur 2 ne voit rien du cycle du fournisseur 1.
     let (_status, sup2_login) = call_json(&app, "POST", "/v1/auth/login", None,
-        Some(json!({ "email": sup2["email"].as_str().unwrap_or("x@x.mg"), "password": "mot-de-passe-fournisseur-2026" }))).await;
+        Some(json!({ "email": sup2["email"].as_str().unwrap_or("x@x.mg"), "password": "Mot-de-passe-fournisseur-2026" }))).await;
     if sup2_login["access_token"].as_str().is_some() {
         let sup2_token = sup2_login["access_token"].as_str().unwrap().to_string();
         let (status, _) = call_json(

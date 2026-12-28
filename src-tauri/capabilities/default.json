@@ -17,6 +17,7 @@
     "core:window:allow-is-maximized",
     "core:webview:allow-create-webview-window",
     "dialog:default",
+    "opener:allow-open-url",
     "core:event:default",
     "core:path:default"
   ]

@@ -1023,6 +1023,22 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
   const [resendSeconds, setResendSeconds] = useState(0);
   const [expiresSeconds, setExpiresSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [emailAvailability, setEmailAvailability] = useState<'idle' | 'checking' | 'available' | 'used'>('idle');
+
+  useEffect(() => {
+    if (!isRegistering || !baseUrl.trim() || !email.includes('@')) {
+      setEmailAvailability('idle');
+      return;
+    }
+    setEmailAvailability('checking');
+    const timer = window.setTimeout(() => {
+      const c = new CloudClient(baseUrl.trim());
+      void c.api.emailAvailability(email.trim())
+        .then((result) => setEmailAvailability(result.available ? 'available' : 'used'))
+        .catch(() => setEmailAvailability('idle'));
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [baseUrl, email, isRegistering]);
 
   useEffect(() => {
     if (!challenge) return;
@@ -1043,6 +1059,14 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
 
   const submit = async () => {
     if (!baseUrl.trim() || !email.trim() || !password || (isRegistering && !fullName.trim())) return;
+    if (isRegistering && emailAvailability === 'used') {
+      toastError(t("platform.emailAlreadyUsed"));
+      return;
+    }
+    if (isRegistering && (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password))) {
+      toastError(t("platform.passwordRules"));
+      return;
+    }
     setBusy(true);
     const c = new CloudClient(baseUrl.trim());
     try {
@@ -1155,6 +1179,15 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
             onChange={(e) => setEmail(e.target.value)}
             required
           />
+          {isRegistering && emailAvailability !== 'idle' && (
+            <p className={`tiny ${emailAvailability === 'used' ? 'text-danger' : emailAvailability === 'available' ? 'text-success' : 'muted'}`}>
+              {emailAvailability === 'checking'
+                ? t("common.loading")
+                : emailAvailability === 'used'
+                  ? t("platform.emailAlreadyUsed")
+                  : t("common.available")}
+            </p>
+          )}
         </Field>}
         {!challenge && isRegistering && <Field label={t("platform.fullName")} required>
           <input
@@ -1176,6 +1209,11 @@ function ConnectForm(props: { onConnected: (c: CloudClient) => void }) {
             onChange={(e) => setPassword(e.target.value)}
             required
           />
+          {isRegistering && password && (
+            <p className={`tiny ${password.length >= 8 && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) ? 'text-success' : 'muted'}`}>
+              {t("platform.passwordRules")}
+            </p>
+          )}
         </Field>}
         {challenge && (
           <>

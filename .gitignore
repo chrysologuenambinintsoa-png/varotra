@@ -31,6 +31,7 @@ Thumbs.db
 *.sln.docstates
 
 # Clés privées (ne JAMAIS committer une vraie clé privée de licence)
+*.lic
 license-test.txt
 **/*-private.b64
 **/*.private.b64
@@ -63,10 +64,12 @@ keys/
 .env
 .env.*
 !.env.example
+!.env.development.local.example
 
 # Installateurs et exécutables générés
 *.exe
 *.msi
+!public/downloads/VAROTRA-1.0.0-windows-x64.msi
 *.msix
 *.dmg
 *.AppImage

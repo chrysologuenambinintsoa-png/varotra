@@ -118,6 +118,14 @@ export default function App() {
     setPhase(next);
   }, [determinePhase]);
 
+  const afterStoreDeleted = async () => {
+    setPhase("setup");
+    setView("home");
+    setPendingProtectedView(null);
+    app.setLocked(false);
+    await session.logout();
+  };
+
   const afterLocalLogin = async () => {
     if (adminBypassRequested && session.token) {
       try {
@@ -305,7 +313,7 @@ export default function App() {
       case "reports": return <ReportsModule />;
       case "license": return <LicenseModule />;
       case "platform": return <PlatformModule />;
-      case "settings": return <SettingsModule />;
+      case "settings": return <SettingsModule onStoreDeleted={afterStoreDeleted} />;
     }
   };
 

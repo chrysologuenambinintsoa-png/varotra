@@ -66,6 +66,14 @@ export function OrganizationManagement(props: { client: CloudClient }) {
     [stores],
   );
   const selectedStore = stores?.find((store) => store.id === selectedId) ?? null;
+  const duplicateStoreName = useMemo(() => {
+    const name = storeForm?.name.trim().toLocaleLowerCase();
+    if (!name) return false;
+    return Boolean(stores?.some((store) =>
+      store.status === "active"
+      && store.name.trim().toLocaleLowerCase() === name
+    ));
+  }, [storeForm?.name, stores]);
 
   const loadStores = useCallback(async () => {
     setError(null);
@@ -124,6 +132,11 @@ export function OrganizationManagement(props: { client: CloudClient }) {
 
   const createStore = async () => {
     if (!storeForm?.name.trim()) return;
+    const normalizedName = storeForm.name.trim().toLocaleLowerCase();
+    if (stores?.some((store) => store.status === "active" && store.name.trim().toLocaleLowerCase() === normalizedName)) {
+      toastError(t("organization.storeNameAlreadyUsed"));
+      return;
+    }
     const maxStores = data?.license.max_stores;
     if (maxStores !== null && maxStores !== undefined && activeStoreCount >= maxStores) {
       toastWarning(t("organization.storeLimitReached", { count: maxStores }));
@@ -453,13 +466,19 @@ export function OrganizationManagement(props: { client: CloudClient }) {
         <Modal title={t("organization.addStore")} onClose={() => setStoreForm(null)}
           footer={<>
             <button className="btn ghost" onClick={() => setStoreForm(null)}>{t("common.cancel")}</button>
-            <button className="btn primary" disabled={busy || !storeForm.name.trim()} onClick={() => void createStore()}>
+            <button className="btn primary" disabled={busy || !storeForm.name.trim() || duplicateStoreName} onClick={() => void createStore()}>
               <FontAwesomeIcon icon={Icons.save} /> {t("common.save")}
             </button>
           </>}
         >
           <div className="form-grid">
-            <Field label={t("organization.establishmentName")} required><input className="input" value={storeForm.name} onChange={(e) => setStoreForm({ ...storeForm, name: e.target.value })} autoFocus /></Field>
+            <Field
+              label={t("organization.establishmentName")}
+              required
+              error={duplicateStoreName ? t("organization.storeNameAlreadyUsed") : null}
+            >
+              <input className="input" value={storeForm.name} onChange={(e) => setStoreForm({ ...storeForm, name: e.target.value })} aria-invalid={duplicateStoreName} autoFocus />
+            </Field>
             <Field label={t("organization.legalName")}><input className="input" value={storeForm.legal_name ?? ""} onChange={(e) => setStoreForm({ ...storeForm, legal_name: e.target.value })} /></Field>
             <Field label={t("wizard.address")}><input className="input" value={storeForm.address ?? ""} onChange={(e) => setStoreForm({ ...storeForm, address: e.target.value })} /></Field>
             <Field label={t("wizard.city")}><input className="input" value={storeForm.city ?? ""} onChange={(e) => setStoreForm({ ...storeForm, city: e.target.value })} /></Field>

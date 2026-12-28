@@ -14,6 +14,11 @@ Le tableau de bord administrateur y conserve également `offline-store-copies.db
 une copie locale consultable en lecture seule des événements métier synchronisés
 pour les magasins auxquels le compte a accès.
 
+Réinstaller VAROTRA sur le même compte Windows réutilise la base existante : le MSI
+ne remet pas le magasin à zéro. Pour relancer la configuration initiale, faites une
+sauvegarde puis utilisez **Paramètres → Maintenance → Supprimer le magasin et les
+comptes** ; la licence et l'identifiant d'installation sont conservés.
+
 ## 2. Compilation depuis les sources (développeurs)
 
 ### Prérequis
@@ -84,7 +89,7 @@ peuvent être hébergés ensemble au début).
 
 ```bash
 cd varotra/deploy
-cp .env.example .env                          # point de départ
+cp .env.example .env                          # modèle unique du dépôt
 # .env doit définir :
 #   VAROTRA_PG_PASSWORD=…        (openssl rand -base64 24)
 #   VAROTRA_JWT_SECRET=…         (openssl rand -base64 48)
@@ -154,13 +159,14 @@ re-synchronisation (pull) remplit les données manquantes depuis les appareils.
 Les forfaits commerciaux sont appliqués côté serveur à la création des magasins et
 à l'enrôlement des appareils :
 
-| Forfait | Magasins | Appareils par magasin | Prix annuel |
+| Forfait | Magasins | Appareils par compte | Prix annuel |
 | --- | ---: | ---: | ---: |
-| Solo (`standard-2026`) | 1 | 1 | 200 000 Ar |
-| Commerce (`pro-2026`) | 3 | 5 | 300 000 Ar |
-| Multi-Magasins (`multi-2026`) | 6 | 5 | 600 000 Ar |
+| Solo (`standard-2026`) | 1 | 1 | 150 000 Ar |
+| Commerce (`pro-2026`) | 3 | 3 | 250 000 Ar |
+| Pro multi-appareils (`multi-2026`) | 6 | 6 | 400 000 Ar |
 
-L'éditeur émet le forfait annuel sur le premier magasin. Après son activation, les
+L'éditeur émet le forfait annuel sur le premier magasin. La limite d'appareils
+s'applique au total des magasins liés au même forfait. Après son activation, les
 magasins additionnels autorisés sont créés sous le même compte, reçoivent la même
 licence et partagent son échéance. Les créations concurrentes sont sérialisées afin
 qu'une limite ne puisse pas être dépassée par deux requêtes simultanées. Suspendre

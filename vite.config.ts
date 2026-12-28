@@ -5,6 +5,8 @@ import path from "path";
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  base: "./",
+  envDir: path.resolve(__dirname, "deploy"),
   plugins: [react()],
   resolve: {
     alias: { "@": path.resolve(__dirname, "src") }

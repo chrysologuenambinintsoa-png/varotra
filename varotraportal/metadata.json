@@ -1,0 +1,6 @@
+{
+  "name": "Varotra",
+  "description": "Portail officiel et plateforme SaaS de gestion des licences, établissements et appareils pour le logiciel commercial Varotra.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

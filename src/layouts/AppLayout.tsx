@@ -145,6 +145,32 @@ export function AppLayout(props: {
   }, [app.store?.name, app.store?.city, app.store?.country, win]);
 
   useEffect(() => {
+    if (!win) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    const syncMaximizedState = () => {
+      void win.isMaximized()
+        .then((value) => {
+          if (active) setMaximized(value);
+        })
+        .catch((error: unknown) => console.error("Impossible de lire l'état de la fenêtre :", error));
+    };
+
+    syncMaximizedState();
+    void win.onResized(syncMaximizedState)
+      .then((stopListening) => {
+        if (active) unlisten = stopListening;
+        else stopListening();
+      })
+      .catch((error: unknown) => console.error("Impossible de suivre le redimensionnement de la fenêtre :", error));
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [win]);
+
+  useEffect(() => {
     let cancelled = false;
     setStoreLogoSrc(null);
     const logoPath = app.store?.logoPath;
@@ -293,17 +319,17 @@ export function AppLayout(props: {
               <FontAwesomeIcon icon={Icons.lock} />
             </button>
             {win && (
-              <>
+              <div className="window-controls">
                 <button className="window-btn" onClick={() => void win.minimize()} title={t("layout.minimize")}>
                   <FontAwesomeIcon icon={Icons.minus} style={{ fontSize: 12 }} />
                 </button>
-                <button className="window-btn" onClick={async () => { await win.toggleMaximize(); setMaximized(!maximized); }} title={maximized ? t("layout.restore") : t("layout.maximize")}>
+                <button className="window-btn" onClick={async () => { await win.toggleMaximize(); setMaximized(await win.isMaximized()); }} title={maximized ? t("layout.restore") : t("layout.maximize")}>
                   <FontAwesomeIcon icon={Icons.maximize} style={{ fontSize: 11 }} />
                 </button>
                 <button className="window-btn close" onClick={() => void win.close()} title={t("layout.closeWindow")}>
                   <FontAwesomeIcon icon={Icons.close} style={{ fontSize: 13 }} />
                 </button>
-              </>
+              </div>
             )}
           </div>
         </header>

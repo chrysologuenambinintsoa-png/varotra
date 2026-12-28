@@ -16,6 +16,25 @@ use varotra_server::state::AppState;
 
 #[tokio::main]
 async fn main() {
+    match dotenvy::from_path("deploy/.env") {
+        Ok(_) => {}
+        Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            eprintln!("Impossible de charger deploy/.env : {error}");
+            std::process::exit(1);
+        }
+    }
+    if cfg!(debug_assertions) {
+        match dotenvy::from_path_override("deploy/.env.development.local") {
+            Ok(_) => {}
+            Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                eprintln!("Impossible de charger deploy/.env.development.local : {error}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     // Sous-commande `--healthcheck` (HEALTHCHECK Docker, Phase 12) : vérifie la
     // connectivité PostgreSQL puis sort — 0 = prêt, 1 = indisponible.
     if std::env::args().any(|a| a == "--healthcheck") {
@@ -72,6 +91,7 @@ async fn main() {
         pool,
         config: Arc::new(config),
     };
+    tokio::spawn(varotra_server::mail_outbox::run_worker(state.clone()));
     let addr: SocketAddr = state
         .config
         .bind_addr

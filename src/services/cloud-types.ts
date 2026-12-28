@@ -372,6 +372,7 @@ export interface ConsolidatedComptaDto {
 /** Signature des endpoints exposés par `CloudClient.api`. */
 export interface CloudEndpoints {
   register(body: RegisterBody): Promise<UserDto>;
+  emailAvailability(email: string): Promise<{ available: boolean }>;
   login(body: LoginBody): Promise<LoginChallengeDto>;
   resendTwoFactor(body: { challenge_id: string; challenge_token: string }): Promise<LoginChallengeDto>;
   verifyTwoFactor(body: { challenge_id: string; challenge_token: string; code: string }): Promise<TokenPair>;

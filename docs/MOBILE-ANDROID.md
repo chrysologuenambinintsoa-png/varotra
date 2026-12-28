@@ -1,8 +1,10 @@
 # Phases 8-10 — clients Android (gestionnaire, fournisseur, caisse)
 
-> État : **scaffolding prêt, packaging à exécuter hors sandbox**. Le SDK/NDK
-> Android n'est pas installable dans cet environnement (comme MSVC pour
-> Windows) ; la chaîne de packaging se lance sur une machine préparée (§6).
+> État : **scaffolding prêt, aucun APK/AAB publiable**. Le SDK présent sur
+> cette machine est incomplet : le NDK 28.2 ne contient pas `source.properties`
+> et `npx tauri android init --ci` échoue lors de sa détection. La cible Rust
+> Android n'est pas installée non plus. Terminer l'initialisation et le
+> packaging sur une machine avec un SDK/NDK Android complet (§6).
 > Le cœur applicatif est déjà réutilisable tel quel : client cloud v1 typé
 > (`src/services/cloud.ts` + 6 endpoints compta Phase 9), file de
 > synchronisation persistante (`SyncQueue`, backoff + idempotence), règles

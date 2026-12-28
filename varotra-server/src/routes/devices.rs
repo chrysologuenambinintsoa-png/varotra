@@ -122,17 +122,44 @@ pub async fn enroll_device(
     let mut tx = state.pool.begin().await?;
     let license =
         crate::routes::license_guard::ensure_store_operational(&mut tx, req.store_id).await?;
+    let owner_id: Uuid = sqlx::query_scalar(
+        "SELECT s.owner_account_id FROM stores s \
+         JOIN account_users u ON u.id = s.owner_account_id \
+         WHERE s.id = $1 FOR UPDATE OF u",
+    )
+    .bind(req.store_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound("magasin introuvable".to_string()))?;
 
     // Ré-enrôlement : matériel connu (même magasin) → réactivation.
-    let existing: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM devices WHERE store_id = $1 AND hardware_id = $2")
+    let existing: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT id, status FROM devices WHERE store_id = $1 AND hardware_id = $2")
             .bind(req.store_id)
             .bind(hardware)
             .fetch_optional(&mut *tx)
             .await?;
 
+    if existing
+        .as_ref()
+        .map_or(true, |(_, status)| status != "active")
+    {
+        let active_count: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT d.id) FROM devices d \
+             JOIN stores s ON s.id = d.store_id \
+             JOIN store_licenses l ON l.store_id = s.id \
+             WHERE s.owner_account_id = $1 AND d.status = 'active' \
+               AND COALESCE(l.account_entitlement_id, l.id) = $2",
+        )
+        .bind(owner_id)
+        .bind(license.account_entitlement_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        ensure_device_quota(active_count, license.max_devices)?;
+    }
+
     let now = Utc::now();
-    let device_id = if let Some(id) = existing {
+    let device_id = if let Some((id, _)) = existing {
         sqlx::query(
             "UPDATE devices SET user_id = $1, platform = $2, device_name = $3, push_token = $4, \
              status = 'active', enrolled_at = $5, last_seen_at = $5 WHERE id = $6",
@@ -147,20 +174,6 @@ pub async fn enroll_device(
         .await?;
         id
     } else {
-        // Nouvel appareil : vérifie la limite du forfait (appareils actifs).
-        let active_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM devices WHERE store_id = $1 AND status = 'active'",
-        )
-        .bind(req.store_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if let Some(max) = license.max_devices {
-            if active_count >= max as i64 {
-                return Err(AppError::Conflict(format!(
-                    "limite d'appareils du forfait atteinte ({max})"
-                )));
-            }
-        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO devices (id, user_id, store_id, platform, device_name, hardware_id, push_token, status, enrolled_at, last_seen_at) \
@@ -201,6 +214,17 @@ pub async fn enroll_device(
     .fetch_one(&state.pool)
     .await?;
     Ok((StatusCode::CREATED, Json(row.into_dto())))
+}
+
+fn ensure_device_quota(active_count: i64, max_devices: Option<i32>) -> AppResult<()> {
+    if let Some(max) = max_devices {
+        if active_count >= i64::from(max) {
+            return Err(AppError::Conflict(format!(
+                "limite d'appareils du forfait atteinte ({max})"
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
@@ -971,6 +995,15 @@ pub async fn update_device(
 #[cfg(test)]
 mod pairing_tests {
     use super::*;
+
+    #[test]
+    fn device_quota_counts_account_wide_plan_slots() {
+        assert!(ensure_device_quota(0, Some(1)).is_ok());
+        assert!(ensure_device_quota(2, Some(3)).is_ok());
+        assert!(ensure_device_quota(1, Some(1)).is_err());
+        assert!(ensure_device_quota(6, Some(6)).is_err());
+        assert!(ensure_device_quota(100, None).is_ok());
+    }
 
     #[test]
     fn generated_pairing_codes_are_formatted_and_unambiguous() {

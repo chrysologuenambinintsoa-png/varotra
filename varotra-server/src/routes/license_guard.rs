@@ -20,6 +20,7 @@ pub struct LicenseState {
     pub plan_code: Option<String>,
     pub max_devices: Option<i32>,
     pub max_registers: Option<i32>,
+    pub account_entitlement_id: Uuid,
 }
 
 impl LicenseState {
@@ -52,15 +53,19 @@ pub async fn fetch(conn: &mut PgConnection, store_id: Uuid) -> AppResult<License
     let conn = &mut *conn;
     #[derive(Debug, sqlx::FromRow)]
     struct Row {
+        id: Uuid,
         status: String,
         expires_at: Option<chrono::DateTime<chrono::Utc>>,
         grace_until: Option<chrono::DateTime<chrono::Utc>>,
         plan_code: Option<String>,
         max_devices: Option<i32>,
+        account_entitlement_id: Option<Uuid>,
     }
     let row: Option<Row> = sqlx::query_as(
-        "SELECT l.status, l.expires_at, l.grace_until, l.plan_code, l.max_devices \
-         FROM store_licenses l WHERE l.store_id = $1 ORDER BY l.created_at DESC LIMIT 1",
+        "SELECT l.id, l.status, l.expires_at, l.grace_until, l.plan_code, \
+                COALESCE(l.max_devices, p.max_devices) AS max_devices, l.account_entitlement_id \
+         FROM store_licenses l LEFT JOIN license_plans p ON p.code = l.plan_code \
+         WHERE l.store_id = $1 ORDER BY l.created_at DESC LIMIT 1",
     )
     .bind(store_id)
     .fetch_optional(&mut *conn)
@@ -87,6 +92,7 @@ pub async fn fetch(conn: &mut PgConnection, store_id: Uuid) -> AppResult<License
         plan_code: r.plan_code,
         max_devices: r.max_devices,
         max_registers,
+        account_entitlement_id: r.account_entitlement_id.unwrap_or(r.id),
     })
 }
 
@@ -116,6 +122,7 @@ mod tests {
             plan_code: None,
             max_devices: None,
             max_registers: None,
+            account_entitlement_id: Uuid::nil(),
         }
     }
 

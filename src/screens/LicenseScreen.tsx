@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Icons } from "@/components/icons";
 import { AuthBrandPanel } from "@/components/AuthBrandPanel";
@@ -129,6 +130,16 @@ export function LicenseScreen(props: { activated: () => void; allowSkip?: boolea
     }
   };
 
+  const openLicensePortal = async () => {
+    try {
+      if (isTauri()) await openUrl("https://varotra.site/?portal=license");
+      else window.open("https://varotra.site/?portal=license", "_blank", "noopener,noreferrer");
+    } catch (error) {
+      console.error("Impossible d'ouvrir le portail de licences :", error);
+      toastError(t("license.portalOpenFailed"));
+    }
+  };
+
   return (
     <div className="auth-wrap auth-screen auth-login-screen license-screen">
       <WindowTitleBar />
@@ -153,6 +164,15 @@ export function LicenseScreen(props: { activated: () => void; allowSkip?: boolea
             )}
             <h1>{status?.state === "expired" ? t("license.renewalScreenTitle") : t("license.activationCardTitle")}</h1>
             <p className="license-card-description">{t("license.activationDescription")}</p>
+            <button
+              type="button"
+              className="btn accent license-submit-button"
+              onClick={() => void openLicensePortal()}
+            >
+              <FontAwesomeIcon icon={Icons.license} aria-hidden="true" />
+              {t("license.obtain")}
+            </button>
+            <div className="license-card-divider"><span>{t("common.or")}</span></div>
             <div className="field license-key-field">
               <label htmlFor="license-key">{t("license.keyLabel")}</label>
               <div className="license-key-input-wrap">
@@ -163,10 +183,13 @@ export function LicenseScreen(props: { activated: () => void; allowSkip?: boolea
                   rows={1}
                   value={key}
                   disabled={busy}
-                  maxLength={19}
+                  maxLength={8192}
                   onChange={(e) => {
                     setSelectedFile(null);
-                    setKey(formatLicenseCode(e.target.value));
+                    const value = e.target.value;
+                    setKey(value.includes(".") || value.startsWith("{") || value.length > 20
+                      ? value
+                      : formatLicenseCode(value));
                   }}
                   placeholder={t("license.keyPlaceholder")}
                   spellCheck={false}
@@ -201,8 +224,10 @@ export function LicenseScreen(props: { activated: () => void; allowSkip?: boolea
             />
             <button
               className="btn accent license-submit-button"
-              disabled={busy || !(selectedFile ? selectedFile.payload.trim().length > 0 : isCompleteLicenseCode(key))}
-              onClick={() => void activate(selectedFile?.payload ?? key, !selectedFile)}
+              disabled={busy || !(selectedFile
+                ? selectedFile.payload.trim().length > 0
+                : isCompleteLicenseCode(key) || key.trim().startsWith("{") || key.includes("."))}
+              onClick={() => void activate(selectedFile?.payload ?? key, !selectedFile && isCompleteLicenseCode(key))}
             >
               {busy ? <span className="license-button-spinner" aria-hidden="true" /> : <FontAwesomeIcon icon={Icons.security} aria-hidden="true" />}
               {busy ? t("common.loading") : t(status?.state === "expired" ? "license.renew" : "license.activate")}

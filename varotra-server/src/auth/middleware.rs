@@ -44,6 +44,17 @@ impl FromRequestParts<AppState> for AuthUser {
             .strip_prefix("Bearer ")
             .ok_or_else(|| AppError::Unauthorized("schéma Bearer attendu".to_string()))?;
         let claims = tokens::verify_access_token(&state.config.jwt_secret, token)?;
+        let user_id = Uuid::parse_str(&claims.sub)
+            .map_err(|_| AppError::Unauthorized("compte invalide".to_string()))?;
+        let active: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM account_users WHERE id = $1 AND is_active)",
+        )
+        .bind(user_id)
+        .fetch_one(&state.pool)
+        .await?;
+        if !active {
+            return Err(AppError::Unauthorized("compte désactivé".to_string()));
+        }
         Ok(AuthUser {
             user_id: claims.sub,
         })
@@ -80,6 +91,14 @@ impl FromRequestParts<AppState> for DeviceTokenAuth {
                 WHEN last_seen_at IS NULL OR last_seen_at < now() - interval '30 seconds' THEN now() \
                 ELSE last_seen_at END \
              WHERE device_token_hash = $1 AND status = 'active' \
+               AND EXISTS (SELECT 1 FROM account_users u WHERE u.id = devices.user_id AND u.is_active) \
+               AND EXISTS (SELECT 1 FROM stores s WHERE s.id = devices.store_id AND s.status = 'active') \
+               AND EXISTS (SELECT 1 FROM store_licenses l \
+                   WHERE l.store_id = devices.store_id AND l.status IN ('active', 'expired') \
+                     AND l.id = (SELECT latest.id FROM store_licenses latest \
+                       WHERE latest.store_id = devices.store_id \
+                       ORDER BY latest.created_at DESC LIMIT 1) \
+                     AND (l.expires_at IS NULL OR l.expires_at > now() OR l.grace_until > now())) \
              RETURNING id, store_id, user_id",
         )
         .bind(hash_device_token(token))

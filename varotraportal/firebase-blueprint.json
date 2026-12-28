@@ -1,0 +1,292 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered Varotra portal user profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "company": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["client", "support", "manager", "admin"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "emailVerified": { "type": "boolean" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "language": { "type": "string", "enum": ["fr", "mg", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "status"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Administrative RBAC permission grant indexed by UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "license_manager", "support"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Configurable commercial license plan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "code": { "type": "string", "enum": ["SOLO", "COMMERCE", "PRO"] },
+        "name": { "type": "string", "maxLength": 80 },
+        "priceAr": { "type": "number" },
+        "billingPeriod": { "type": "string", "maxLength": 32 },
+        "maxDevices": { "type": "number" },
+        "maxStores": { "type": "number" },
+        "isPopular": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "priceAr", "maxDevices", "maxStores", "active"]
+    },
+    "Release": {
+      "title": "Release",
+      "description": "Downloadable Windows (.exe) or Android (.apk) Varotra software version.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "platform": { "type": "string", "enum": ["windows", "android"] },
+        "version": { "type": "string", "maxLength": 40 },
+        "fileName": { "type": "string", "maxLength": 120 },
+        "fileSize": { "type": "string", "maxLength": 40 },
+        "releaseDate": { "type": "string", "maxLength": 40 },
+        "downloadUrl": { "type": "string", "maxLength": 500 },
+        "sha256": { "type": "string", "maxLength": 128 },
+        "notesFr": { "type": "string", "maxLength": 2000 },
+        "notesMg": { "type": "string", "maxLength": 2000 },
+        "notesEn": { "type": "string", "maxLength": 2000 },
+        "isLatest": { "type": "boolean" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "platform", "version", "fileName", "fileSize", "releaseDate", "downloadUrl"]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Dynamic trilingual FAQ entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 64 },
+        "questionFr": { "type": "string", "maxLength": 400 },
+        "answerFr": { "type": "string", "maxLength": 2000 },
+        "questionMg": { "type": "string", "maxLength": 400 },
+        "answerMg": { "type": "string", "maxLength": 2000 },
+        "questionEn": { "type": "string", "maxLength": 400 },
+        "answerEn": { "type": "string", "maxLength": 2000 },
+        "order": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "questionFr", "answerFr", "active"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global portal public configuration and contact details.",
+      "type": "object",
+      "properties": {
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "whatsappUrl": { "type": "string", "maxLength": 300 },
+        "facebookUrl": { "type": "string", "maxLength": 300 },
+        "address": { "type": "string", "maxLength": 300 },
+        "companyLegalName": { "type": "string", "maxLength": 160 },
+        "nif": { "type": "string", "maxLength": 64 },
+        "stat": { "type": "string", "maxLength": 64 },
+        "brevoConfigured": { "type": "boolean" }
+      },
+      "required": ["supportEmail"]
+    },
+    "LicenseRequest": {
+      "title": "LicenseRequest",
+      "description": "Client request for a Varotra license adapted to SOLO, COMMERCE, or PRO.",
+      "type": "object",
+      "properties": {
+        "trackingNumber": { "type": "string", "maxLength": 40 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "ownerPhone": { "type": "string", "maxLength": 40 },
+        "planCode": { "type": "string", "enum": ["SOLO", "COMMERCE", "PRO"] },
+        "priceAr": { "type": "number" },
+        "businessName": { "type": "string", "maxLength": 160 },
+        "activityType": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "nif": { "type": "string", "maxLength": 64 },
+        "stat": { "type": "string", "maxLength": 64 },
+        "requestedDevices": { "type": "number" },
+        "deviceInfo": { "type": "string", "maxLength": 300 },
+        "stores": { "type": "array", "description": "Up to 6 store objects" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "pending_verification", "verified", "rejected"] },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "in_review", "approved", "rejected", "key_generated", "expired"] },
+        "adminComment": { "type": "string", "maxLength": 1000 },
+        "rejectionReason": { "type": "string", "maxLength": 1000 },
+        "generatedLicenseId": { "type": "string", "maxLength": 128 },
+        "acceptedTerms": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingNumber", "ownerUid", "ownerEmail", "ownerName", "planCode", "businessName", "status", "paymentStatus", "acceptedTerms"]
+    },
+    "License": {
+      "title": "License",
+      "description": "Issued Varotra commercial license key bound to an owner and limits.",
+      "type": "object",
+      "properties": {
+        "licenseKey": { "type": "string", "maxLength": 64 },
+        "signature": { "type": "string", "maxLength": 128 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "trackingNumber": { "type": "string", "maxLength": 40 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "businessName": { "type": "string", "maxLength": 160 },
+        "planCode": { "type": "string", "enum": ["SOLO", "COMMERCE", "PRO"] },
+        "maxDevices": { "type": "number" },
+        "maxStores": { "type": "number" },
+        "activeDevicesCount": { "type": "number" },
+        "activeStoresCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked", "expired"] },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["licenseKey", "ownerUid", "ownerEmail", "planCode", "maxDevices", "maxStores", "status"]
+    },
+    "Establishment": {
+      "title": "Establishment",
+      "description": "Cloud-synced retail establishment connected to a license.",
+      "type": "object",
+      "properties": {
+        "externalStoreId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "planCode": { "type": "string", "maxLength": 32 },
+        "licenseId": { "type": "string", "maxLength": 128 },
+        "licenseKey": { "type": "string", "maxLength": 64 },
+        "deviceCount": { "type": "number" },
+        "lastSyncAt": { "type": "string", "format": "date-time" },
+        "connectionStatus": { "type": "string", "enum": ["online", "stale", "offline"] },
+        "licenseStatus": { "type": "string", "enum": ["active", "suspended", "revoked", "expired", "unlinked"] }
+      },
+      "required": ["externalStoreId", "name", "connectionStatus", "licenseStatus"]
+    },
+    "Device": {
+      "title": "Device",
+      "description": "Registered Varotra software installation device.",
+      "type": "object",
+      "properties": {
+        "installationId": { "type": "string", "maxLength": 128 },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "platform": { "type": "string", "enum": ["windows", "android"] },
+        "appVersion": { "type": "string", "maxLength": 40 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "licenseId": { "type": "string", "maxLength": 128 },
+        "establishmentId": { "type": "string", "maxLength": 128 },
+        "establishmentName": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["active", "deactivated", "blocked"] },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["installationId", "deviceName", "platform", "status"]
+    },
+    "AbuseIncident": {
+      "title": "AbuseIncident",
+      "description": "Detected license limit overflow or unauthorized activation attempt.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["device_limit_exceeded", "store_limit_exceeded", "unauthorized_activation", "key_sharing"] },
+        "severity": { "type": "string", "enum": ["warning", "high", "critical"] },
+        "licenseId": { "type": "string", "maxLength": 128 },
+        "licenseKey": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "establishmentName": { "type": "string", "maxLength": 160 },
+        "allowedCount": { "type": "number" },
+        "detectedCount": { "type": "number" },
+        "details": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "investigating", "resolved", "dismissed"] },
+        "resolutionNote": { "type": "string", "maxLength": 1000 },
+        "detectedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "severity", "licenseKey", "status", "details"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact and support inquiry.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "requestType": { "type": "string", "enum": ["commercial", "technical", "license", "partnership", "other"] },
+        "message": { "type": "string", "maxLength": 3000 },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["new", "in_progress", "replied", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "email", "subject", "requestType", "message", "status"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Administrative action audit entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "summary"]
+    },
+    "EmailLog": {
+      "title": "EmailLog",
+      "description": "Transactional email dispatch log.",
+      "type": "object",
+      "properties": {
+        "to": { "type": "string", "maxLength": 160 },
+        "template": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "deliveryMode": { "type": "string", "enum": ["brevo", "queued_local"] },
+        "status": { "type": "string", "enum": ["sent", "queued", "failed"] },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["to", "template", "subject", "deliveryMode", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "User profiles and account preferences." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminRole" }, "description": "Administrative role grants." },
+    "/plans/{planId}": { "schema": { "$ref": "#/entities/Plan" }, "description": "Configurable commercial license plans." },
+    "/releases/{releaseId}": { "schema": { "$ref": "#/entities/Release" }, "description": "Official Windows and Android downloads." },
+    "/faqs/{faqId}": { "schema": { "$ref": "#/entities/FaqItem" }, "description": "Dynamic trilingual FAQs." },
+    "/siteSettings/{docId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Global site configuration and legal contacts." },
+    "/licenseRequests/{requestId}": { "schema": { "$ref": "#/entities/LicenseRequest" }, "description": "Submitted license applications." },
+    "/licenses/{licenseId}": { "schema": { "$ref": "#/entities/License" }, "description": "Issued Varotra licenses." },
+    "/establishments/{estId}": { "schema": { "$ref": "#/entities/Establishment" }, "description": "Cloud-synced retail establishments." },
+    "/devices/{deviceId}": { "schema": { "$ref": "#/entities/Device" }, "description": "Activated software installations and devices." },
+    "/abuseIncidents/{incidentId}": { "schema": { "$ref": "#/entities/AbuseIncident" }, "description": "License limit overflow and abuse incidents." },
+    "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Public contact and support messages." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs." },
+    "/emailLogs/{logId}": { "schema": { "$ref": "#/entities/EmailLog" }, "description": "Transactional email delivery logs." }
+  }
+}

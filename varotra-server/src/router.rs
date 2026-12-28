@@ -12,7 +12,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::openapi::ApiDoc;
 use crate::routes::{
     audit_routes, auth_routes, compta, devices, files, health, invitations, licenses, members,
-    purchase_orders, push, registers, reports, stores, supplier_portal, sync,
+    portal, purchase_orders, push, registers, reports, stores, supplier_portal, sync,
 };
 use crate::state::AppState;
 
@@ -38,10 +38,19 @@ pub fn build_router(state: AppState) -> Router {
             header::ACCEPT,
             header::HeaderName::from_static("x-device-token"),
             header::HeaderName::from_static("x-file-name"),
+            header::HeaderName::from_static("x-portal-gate-token"),
         ])
         .expose_headers([header::CONTENT_DISPOSITION]);
     let api = Router::new()
         .route("/auth/register", post(auth_routes::register))
+        .route("/catalog/plans", get(portal::public_catalog_plans))
+        .route("/catalog/faqs", get(portal::public_catalog_faqs))
+        .route("/catalog/settings", get(portal::public_catalog_settings))
+        .route("/catalog/releases", get(portal::public_catalog_releases))
+        .route(
+            "/auth/email-availability",
+            get(auth_routes::email_availability),
+        )
         .route("/auth/login", post(auth_routes::login))
         .route(
             "/auth/two-factor/resend",
@@ -54,6 +63,84 @@ pub fn build_router(state: AppState) -> Router {
         .route("/auth/refresh", post(auth_routes::refresh))
         .route("/auth/logout", post(auth_routes::logout))
         .route("/auth/me", get(auth_routes::me))
+        .route("/portal/captcha", get(portal::create_captcha))
+        .route("/portal/turnstile/verify", post(portal::verify_turnstile))
+        .route("/portal/plans", get(portal::list_plans))
+        .route("/portal/auth/google", post(auth_routes::google_login))
+        .route("/portal/auth/register", post(portal::web_register))
+        .route("/portal/auth/login", post(portal::web_login))
+        .route(
+            "/portal/auth/password-reset/request",
+            post(portal::request_password_reset),
+        )
+        .route(
+            "/portal/auth/password-reset/confirm",
+            post(portal::confirm_password_reset),
+        )
+        .route(
+            "/portal/license-requests",
+            post(portal::create_license_request).get(portal::my_license_requests),
+        )
+        .route(
+            "/portal/license-requests/:id/download",
+            get(portal::download_license),
+        )
+        .route(
+            "/portal/profile",
+            get(portal::get_profile).patch(portal::update_profile),
+        )
+        .route(
+            "/portal/profile/avatar",
+            axum::routing::put(portal::update_profile_avatar),
+        )
+        .route("/portal/profile/password", post(portal::change_password))
+        .route(
+            "/portal/profile/sessions",
+            axum::routing::delete(portal::revoke_profile_sessions),
+        )
+        .route(
+            "/portal/profile/deactivate",
+            post(portal::deactivate_account),
+        )
+        .route(
+            "/portal/tickets",
+            get(portal::my_tickets).post(portal::create_ticket),
+        )
+        .route("/portal/faqs", get(portal::client_faqs))
+        .route(
+            "/portal/admin/license-requests",
+            get(portal::admin_license_requests),
+        )
+        .route(
+            "/portal/admin/license-requests/:id/decision",
+            post(portal::decide_license_request),
+        )
+        .route("/portal/admin/users", get(portal::admin_users))
+        .route("/portal/admin/stores", get(portal::admin_stores))
+        .route("/portal/admin/devices", get(portal::admin_devices))
+        .route("/portal/admin/alerts", get(portal::admin_alerts))
+        .route("/portal/admin/tickets", get(portal::admin_tickets))
+        .route(
+            "/portal/admin/tickets/:id/reply",
+            post(portal::reply_ticket),
+        )
+        .route("/portal/admin/audit-logs", get(portal::admin_audit_logs))
+        .route(
+            "/portal/admin/settings",
+            get(portal::get_site_settings).put(portal::save_site_settings),
+        )
+        .route(
+            "/portal/admin/faqs",
+            get(portal::list_faqs).post(portal::create_faq),
+        )
+        .route(
+            "/portal/admin/faqs/:id",
+            axum::routing::delete(portal::delete_faq),
+        )
+        .route(
+            "/portal/admin/users/:id/status",
+            axum::routing::patch(portal::set_user_status),
+        )
         .route(
             "/auth/register-supplier",
             post(supplier_portal::register_supplier),
@@ -239,6 +326,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/licenses/status", get(licenses::license_status))
         .route("/licenses/claim", post(licenses::claim_license))
         .route("/licenses/activate", post(licenses::activate_license));
+    let api = api.route_layer(axum::middleware::from_fn_with_state(
+        state.clone(),
+        crate::auth::portal_gate::require_portal_gate,
+    ));
 
     let router = Router::new()
         .route("/health", get(health::health))
@@ -281,10 +372,14 @@ mod tests {
             refresh_ttl_secs: 2_592_000,
             license_grace_days: 7,
             allowed_origins: vec!["http://localhost:1420".to_string()],
+            firebase_web_api_key: None,
+            cloudflare_turnstile_secret_key: None,
             brevo_api_key: None,
             brevo_sender_email: None,
             brevo_sender_name: "VAROTRA".to_string(),
             support_email: "contact@varotra.site".to_string(),
+            platform_admin_emails: vec![],
+            license_signing_key_b64: None,
             b2_key_id: None,
             b2_application_key: None,
             b2_bucket_id: None,
@@ -535,6 +630,46 @@ mod tests {
                 "{uri} doit exiger un jeton"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn routes_portail_et_admin_protegees_sans_jeton() {
+        for (method, uri) in [
+            ("GET", "/v1/portal/license-requests"),
+            ("GET", "/v1/portal/admin/license-requests"),
+            ("GET", "/v1/portal/admin/users"),
+            ("GET", "/v1/portal/admin/stores"),
+            ("GET", "/v1/portal/admin/devices"),
+            ("GET", "/v1/portal/admin/alerts"),
+            (
+                "POST",
+                "/v1/portal/admin/license-requests/00000000-0000-0000-0000-000000000001/decision",
+            ),
+            (
+                "PATCH",
+                "/v1/portal/admin/users/00000000-0000-0000-0000-000000000001/status",
+            ),
+        ] {
+            let response = call(build_router(test_state()), method, uri, &[], None).await;
+            assert!(
+                response.status() == StatusCode::UNAUTHORIZED
+                    || response.status() == StatusCode::FORBIDDEN,
+                "{uri} doit exiger une vérification anti-robot et une session"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn routes_portail_exigent_une_preuve_turnstile() {
+        let response = call(
+            build_router(test_state()),
+            "GET",
+            "/v1/portal/plans",
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

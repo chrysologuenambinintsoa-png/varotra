@@ -10,6 +10,7 @@ pub mod invitations;
 pub mod license_guard;
 pub mod licenses;
 pub mod members;
+pub mod portal;
 pub mod purchase_orders;
 pub mod push;
 pub mod registers;

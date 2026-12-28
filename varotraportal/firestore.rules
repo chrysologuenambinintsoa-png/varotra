@@ -1,0 +1,391 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'contact@varotra.site') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isReqString(data, key, minLen, maxLen) {
+      return (key in data) && (data[key] is string) && data[key].size() >= minLen && data[key].size() <= maxLen;
+    }
+
+    // Validation blueprints
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'status'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'company', 'role', 'status', 'emailVerified', 'twoFactorEnabled', 'language', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isReqString(data, 'fullName', 1, 120)
+        && isReqString(data, 'email', 3, 160)
+        && isOptString(data, 'phone', 40)
+        && isOptString(data, 'company', 120)
+        && data.role in ['client', 'support', 'manager', 'admin']
+        && data.status in ['active', 'suspended']
+        && (!('language' in data) || data.language in ['fr', 'mg', 'en'])
+        && (!('emailVerified' in data) || data.emailVerified is bool)
+        && (!('twoFactorEnabled' in data) || data.twoFactorEnabled is bool);
+    }
+
+    function isValidAdminRole(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && data.uid == uid
+        && isReqString(data, 'email', 3, 160)
+        && data.role in ['super_admin', 'license_manager', 'support'];
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'priceAr', 'maxDevices', 'maxStores', 'active'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'priceAr', 'billingPeriod', 'maxDevices', 'maxStores', 'isPopular', 'active', 'order', 'updatedAt', 'descriptionFr', 'descriptionMg', 'descriptionEn'])
+        && isValidId(data.id)
+        && data.code in ['SOLO', 'COMMERCE', 'PRO']
+        && isReqString(data, 'name', 1, 80)
+        && data.priceAr is number && data.priceAr >= 0 && data.priceAr <= 100000000
+        && data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 100
+        && data.maxStores is number && data.maxStores >= 1 && data.maxStores <= 100
+        && data.active is bool
+        && isOptString(data, 'billingPeriod', 32)
+        && isOptString(data, 'descriptionFr', 400)
+        && isOptString(data, 'descriptionMg', 400)
+        && isOptString(data, 'descriptionEn', 400);
+    }
+
+    function isValidRelease(data) {
+      return data.keys().hasAll(['id', 'platform', 'version', 'fileName', 'fileSize', 'releaseDate', 'downloadUrl'])
+        && data.keys().hasOnly(['id', 'platform', 'version', 'fileName', 'fileSize', 'releaseDate', 'downloadUrl', 'sha256', 'notesFr', 'notesMg', 'notesEn', 'isLatest', 'active', 'updatedAt'])
+        && isValidId(data.id)
+        && data.platform in ['windows', 'android']
+        && isReqString(data, 'version', 1, 40)
+        && isReqString(data, 'fileName', 1, 120)
+        && isReqString(data, 'fileSize', 1, 40)
+        && isReqString(data, 'releaseDate', 1, 40)
+        && isReqString(data, 'downloadUrl', 1, 500)
+        && isOptString(data, 'sha256', 128)
+        && isOptString(data, 'notesFr', 2000)
+        && isOptString(data, 'notesMg', 2000)
+        && isOptString(data, 'notesEn', 2000);
+    }
+
+    function isValidFaq(data) {
+      return data.keys().hasAll(['id', 'questionFr', 'answerFr', 'active'])
+        && data.keys().hasOnly(['id', 'category', 'questionFr', 'answerFr', 'questionMg', 'answerMg', 'questionEn', 'answerEn', 'order', 'active', 'updatedAt'])
+        && isValidId(data.id)
+        && isReqString(data, 'questionFr', 1, 400)
+        && isReqString(data, 'answerFr', 1, 2000)
+        && isOptString(data, 'category', 64)
+        && isOptString(data, 'questionMg', 400)
+        && isOptString(data, 'answerMg', 2000)
+        && isOptString(data, 'questionEn', 400)
+        && isOptString(data, 'answerEn', 2000)
+        && data.active is bool;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['supportEmail'])
+        && data.keys().hasOnly(['supportEmail', 'phone', 'whatsappUrl', 'facebookUrl', 'address', 'companyLegalName', 'nif', 'stat', 'brevoConfigured', 'updatedAt', 'announcementFr', 'announcementMg', 'announcementEn'])
+        && isReqString(data, 'supportEmail', 3, 160)
+        && isOptString(data, 'phone', 60)
+        && isOptString(data, 'whatsappUrl', 300)
+        && isOptString(data, 'facebookUrl', 300)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'companyLegalName', 160)
+        && isOptString(data, 'nif', 64)
+        && isOptString(data, 'stat', 64)
+        && isOptString(data, 'announcementFr', 300)
+        && isOptString(data, 'announcementMg', 300)
+        && isOptString(data, 'announcementEn', 300);
+    }
+
+    function isValidLicenseRequest(data) {
+      return data.keys().hasAll(['trackingNumber', 'ownerUid', 'ownerEmail', 'ownerName', 'planCode', 'businessName', 'status', 'paymentStatus', 'acceptedTerms'])
+        && data.keys().hasOnly(['trackingNumber', 'ownerUid', 'ownerEmail', 'ownerName', 'ownerPhone', 'planCode', 'priceAr', 'businessName', 'activityType', 'address', 'nif', 'stat', 'requestedDevices', 'deviceInfo', 'stores', 'paymentStatus', 'paymentReference', 'status', 'adminComment', 'rejectionReason', 'generatedLicenseId', 'acceptedTerms', 'history', 'createdAt', 'updatedAt'])
+        && isReqString(data, 'trackingNumber', 4, 40)
+        && isReqString(data, 'ownerUid', 1, 128)
+        && isReqString(data, 'ownerEmail', 3, 160)
+        && isReqString(data, 'ownerName', 1, 120)
+        && isOptString(data, 'ownerPhone', 40)
+        && data.planCode in ['SOLO', 'COMMERCE', 'PRO']
+        && isReqString(data, 'businessName', 1, 160)
+        && isOptString(data, 'activityType', 120)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'nif', 64)
+        && isOptString(data, 'stat', 64)
+        && (!('requestedDevices' in data) || (data.requestedDevices is number && data.requestedDevices >= 1 && data.requestedDevices <= 6))
+        && isOptString(data, 'deviceInfo', 300)
+        && (!('stores' in data) || (data.stores is list && data.stores.size() <= 6 && (data.stores.size() == 0 || data.stores[0] is map)))
+        && (!('history' in data) || (data.history is list && data.history.size() <= 50 && (data.history.size() == 0 || data.history[0] is map)))
+        && data.paymentStatus in ['unpaid', 'pending_verification', 'verified', 'rejected']
+        && isOptString(data, 'paymentReference', 120)
+        && data.status in ['pending', 'in_review', 'approved', 'rejected', 'key_generated', 'expired']
+        && isOptString(data, 'adminComment', 1000)
+        && isOptString(data, 'rejectionReason', 1000)
+        && isOptString(data, 'generatedLicenseId', 128)
+        && data.acceptedTerms == true;
+    }
+
+    function isValidLicense(data) {
+      return data.keys().hasAll(['licenseKey', 'ownerUid', 'ownerEmail', 'planCode', 'maxDevices', 'maxStores', 'status'])
+        && data.keys().hasOnly(['licenseKey', 'signature', 'requestId', 'trackingNumber', 'ownerUid', 'ownerEmail', 'ownerName', 'businessName', 'planCode', 'maxDevices', 'maxStores', 'activeDevicesCount', 'activeStoresCount', 'status', 'activatedAt', 'expiresAt', 'createdAt', 'updatedAt'])
+        && isReqString(data, 'licenseKey', 10, 64)
+        && isOptString(data, 'signature', 128)
+        && isOptString(data, 'requestId', 128)
+        && isOptString(data, 'trackingNumber', 40)
+        && isReqString(data, 'ownerUid', 1, 128)
+        && isReqString(data, 'ownerEmail', 3, 160)
+        && isOptString(data, 'ownerName', 120)
+        && isOptString(data, 'businessName', 160)
+        && data.planCode in ['SOLO', 'COMMERCE', 'PRO']
+        && data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 100
+        && data.maxStores is number && data.maxStores >= 1 && data.maxStores <= 100
+        && data.status in ['active', 'suspended', 'revoked', 'expired'];
+    }
+
+    function isValidEstablishment(data) {
+      return data.keys().hasAll(['externalStoreId', 'name', 'connectionStatus', 'licenseStatus'])
+        && data.keys().hasOnly(['externalStoreId', 'name', 'ownerUid', 'ownerName', 'address', 'phone', 'planCode', 'licenseId', 'licenseKey', 'deviceCount', 'lastSyncAt', 'connectionStatus', 'licenseStatus', 'createdAt', 'updatedAt'])
+        && isReqString(data, 'externalStoreId', 1, 128)
+        && isReqString(data, 'name', 1, 160)
+        && isOptString(data, 'ownerUid', 128)
+        && isOptString(data, 'ownerName', 120)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'phone', 40)
+        && isOptString(data, 'planCode', 32)
+        && isOptString(data, 'licenseId', 128)
+        && isOptString(data, 'licenseKey', 64)
+        && data.connectionStatus in ['online', 'stale', 'offline']
+        && data.licenseStatus in ['active', 'suspended', 'revoked', 'expired', 'unlinked'];
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasAll(['installationId', 'deviceName', 'platform', 'status'])
+        && data.keys().hasOnly(['installationId', 'deviceName', 'platform', 'appVersion', 'ownerUid', 'licenseId', 'establishmentId', 'establishmentName', 'status', 'activatedAt', 'lastSeenAt', 'createdAt'])
+        && isReqString(data, 'installationId', 1, 128)
+        && isReqString(data, 'deviceName', 1, 120)
+        && data.platform in ['windows', 'android']
+        && isOptString(data, 'appVersion', 40)
+        && isOptString(data, 'ownerUid', 128)
+        && isOptString(data, 'licenseId', 128)
+        && isOptString(data, 'establishmentId', 128)
+        && isOptString(data, 'establishmentName', 160)
+        && data.status in ['active', 'deactivated', 'blocked'];
+    }
+
+    function isValidAbuseIncident(data) {
+      return data.keys().hasAll(['type', 'severity', 'licenseKey', 'status', 'details'])
+        && data.keys().hasOnly(['type', 'severity', 'licenseId', 'licenseKey', 'ownerUid', 'ownerName', 'establishmentName', 'allowedCount', 'detectedCount', 'details', 'status', 'resolutionNote', 'detectedAt', 'updatedAt'])
+        && data.type in ['device_limit_exceeded', 'store_limit_exceeded', 'unauthorized_activation', 'key_sharing']
+        && data.severity in ['warning', 'high', 'critical']
+        && isReqString(data, 'licenseKey', 4, 64)
+        && data.status in ['open', 'investigating', 'resolved', 'dismissed']
+        && isReqString(data, 'details', 1, 1000)
+        && isOptString(data, 'resolutionNote', 1000);
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['fullName', 'email', 'subject', 'requestType', 'message', 'status'])
+        && data.keys().hasOnly(['fullName', 'email', 'subject', 'requestType', 'message', 'attachmentName', 'status', 'createdAt', 'adminReply'])
+        && isReqString(data, 'fullName', 1, 120)
+        && isReqString(data, 'email', 3, 160)
+        && isReqString(data, 'subject', 1, 200)
+        && data.requestType in ['commercial', 'technical', 'license', 'partnership', 'other']
+        && isReqString(data, 'message', 5, 3000)
+        && isOptString(data, 'attachmentName', 160)
+        && isOptString(data, 'adminReply', 2000)
+        && data.status in ['new', 'in_progress', 'replied', 'closed'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'summary'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isReqString(data, 'actorUid', 1, 128)
+        && isReqString(data, 'actorEmail', 3, 160)
+        && isReqString(data, 'action', 1, 120)
+        && isReqString(data, 'targetType', 1, 64)
+        && isOptString(data, 'targetId', 128)
+        && isReqString(data, 'summary', 1, 600);
+    }
+
+    function isValidEmailLog(data) {
+      return data.keys().hasAll(['to', 'template', 'subject', 'deliveryMode', 'status'])
+        && data.keys().hasOnly(['to', 'template', 'subject', 'deliveryMode', 'status', 'errorMessage', 'createdAt'])
+        && isReqString(data, 'to', 3, 160)
+        && isReqString(data, 'template', 1, 80)
+        && isReqString(data, 'subject', 1, 200)
+        && data.deliveryMode in ['brevo', 'queued_local']
+        && data.status in ['sent', 'queued', 'failed']
+        && isOptString(data, 'errorMessage', 500);
+    }
+
+    // 1. Users (PII protected: owner or admin only)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isValidUser(incoming(), uid)
+        && (
+          (isOwner(uid) && incoming().role == 'client' && incoming().status == 'active') ||
+          isAdmin()
+        );
+      allow update: if isValidId(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().uid == existing().uid
+        && (
+          isAdmin() ||
+          (
+            isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'company', 'language', 'twoFactorEnabled', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // 2. Admins RBAC collection
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isAdmin() && isValidAdminRole(incoming(), uid);
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // 3. Public catalog collections (read public, write admin)
+    match /plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+      allow create, update: if isValidId(planId) && isAdmin() && isValidPlan(incoming());
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    match /releases/{releaseId} {
+      allow get: if isValidId(releaseId);
+      allow list: if true;
+      allow create, update: if isValidId(releaseId) && isAdmin() && isValidRelease(incoming());
+      allow delete: if isValidId(releaseId) && isAdmin();
+    }
+
+    match /faqs/{faqId} {
+      allow get: if isValidId(faqId);
+      allow list: if true;
+      allow create, update: if isValidId(faqId) && isAdmin() && isValidFaq(incoming());
+      allow delete: if isValidId(faqId) && isAdmin();
+    }
+
+    match /siteSettings/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId) && isAdmin() && isValidSiteSettings(incoming());
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // 4. License Requests (owner reads/creates own, admin manages workflow)
+    match /licenseRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(requestId)
+        && isValidLicenseRequest(incoming())
+        && (
+          isAdmin() ||
+          (isSignedIn() && incoming().ownerUid == request.auth.uid && incoming().status == 'pending' && incoming().paymentStatus in ['unpaid', 'pending_verification'])
+        );
+      allow update: if isValidId(requestId)
+        && isValidLicenseRequest(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && isAdmin();
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // 5. Issued Licenses (owner reads own, admin manages)
+    match /licenses/{licenseId} {
+      allow get: if isValidId(licenseId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create, update: if isValidId(licenseId) && isAdmin() && isValidLicense(incoming());
+      allow delete: if isValidId(licenseId) && isAdmin();
+    }
+
+    // 6. Cloud-synced Establishments
+    match /establishments/{estId} {
+      allow get: if isValidId(estId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create, update: if isValidId(estId) && isAdmin() && isValidEstablishment(incoming());
+      allow delete: if isValidId(estId) && isAdmin();
+    }
+
+    // 7. Registered Devices
+    match /devices/{deviceId} {
+      allow get: if isValidId(deviceId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create, update: if isValidId(deviceId) && isAdmin() && isValidDevice(incoming());
+      allow delete: if isValidId(deviceId) && isAdmin();
+    }
+
+    // 8. Abuse Incidents
+    match /abuseIncidents/{incidentId} {
+      allow get: if isValidId(incidentId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create, update: if isValidId(incidentId) && isAdmin() && isValidAbuseIncident(incoming());
+      allow delete: if isValidId(incidentId) && isAdmin();
+    }
+
+    // 9. Public Contact Messages (create public with strict validation, read/update admin)
+    match /contactMessages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId) && isValidContactMessage(incoming()) && incoming().status == 'new';
+      allow update: if isValidId(messageId) && isAdmin() && isValidContactMessage(incoming());
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // 10. Immutable Audit Logs (admin read & create)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming()) && incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // 11. Email Logs (admin read & create)
+    match /emailLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(logId) && isAdmin() && isValidEmailLog(incoming());
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+  }
+}

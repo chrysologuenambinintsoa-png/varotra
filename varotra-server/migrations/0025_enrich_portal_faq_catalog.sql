@@ -1,0 +1,87 @@
+UPDATE portal_faq
+SET
+    question_fr = 'Comment activer ma licence Varotra après approbation ?',
+    answer_fr = 'Après validation administrative de votre demande et du paiement, ouvrez votre espace client et récupérez la clé délivrée pour cette demande. Saisissez cette clé dans la rubrique Licence des paramètres de Varotra, sur les appareils autorisés par votre offre. Gardez la clé confidentielle et vérifiez que le numéro de suivi affiché correspond à votre demande.',
+    question_en = 'How do I activate my Varotra license after approval?',
+    answer_en = 'After your request and payment are approved, open your client portal and retrieve the key issued for that request. Enter it in the License section of Varotra settings on devices permitted by your plan. Keep the key confidential and verify that the displayed tracking number matches your request.',
+    question_mg = 'Ahoana ny fampiasana ny fahazoan-dalana Varotra rehefa ankatoavina ?',
+    answer_mg = 'Rehefa ankatoavina ny fangatahana sy ny fandoavam-bola dia alao ao amin’ny kaontinao ny lakile navoaka ho an’io fangatahana io. Ampidiro ao amin’ny fizarana Fahazoan-dalana ao amin’ny fikirakirana Varotra izany, amin’ny fitaovana navela araka ny tolotrao. Tazomy tsiambaratelo ny lakile ary hamarino fa mifanaraka amin’ny fangatahanao ny laharana fanaraha-maso.',
+    category = 'Licences',
+    sort_order = 10,
+    updated_at = now()
+WHERE id = '10000000-0000-0000-0000-000000000001';
+
+UPDATE portal_faq
+SET
+    question_fr = 'Puis-je utiliser Varotra hors ligne ?',
+    answer_fr = 'Oui. Les opérations prises en charge peuvent être effectuées hors ligne selon les modules installés. Les données restent disponibles sur l’appareil et les modifications en attente sont synchronisées lorsque la connexion revient. Vérifiez l’état de synchronisation et les éventuels conflits avant de poursuivre une activité dépendant des données centralisées.',
+    question_en = 'Can I use Varotra offline?',
+    answer_en = 'Yes. Supported operations can be performed offline according to the installed modules. Data remains available on the device, and pending changes are synchronized when connectivity returns. Check the sync status and any reported conflicts before continuing work that depends on centralized data.',
+    question_mg = 'Afaka mampiasa Varotra tsy misy internet ve ?',
+    answer_mg = 'Eny. Ny asa tohanan’ny môdely napetraka dia azo atao tsy misy internet. Mijanona ao amin’ny fitaovana ny angona ary alefa rehefa miverina ny fifandraisana ireo fanovana miandry. Jereo ny toetry ny fampifanarahana sy ny fifanoherana miseho alohan’ny hanohizana asa miankina amin’ny angona afovoany.',
+    category = 'Utilisation',
+    sort_order = 20,
+    updated_at = now()
+WHERE id = '10000000-0000-0000-0000-000000000002';
+
+INSERT INTO portal_faq (
+    id, question_fr, answer_fr, question_en, answer_en, question_mg, answer_mg, category, sort_order
+) VALUES
+('20000000-0000-0000-0000-000000000001',
+ 'Quelles sont les différences entre les offres Varotra ?',
+ 'Les offres diffèrent principalement selon le nombre d’établissements, d’appareils et de fonctions disponibles. Comparez les quotas et les modules proposés sur la page Tarifs avant de choisir. Les limites applicables sont celles affichées au moment de la demande ; contactez le support pour une configuration ou une évolution adaptée.',
+ 'What are the differences between Varotra plans?',
+ 'Plans mainly differ by the number of establishments, devices, and available features. Compare quotas and modules on the Pricing page before choosing. The applicable limits are those shown when the request is submitted; contact support for an appropriate setup or upgrade.',
+ 'Inona no mampiavaka ny tolotra Varotra tsirairay?',
+ 'Samy hafa ny tolotra arakaraka ny isan’ny toeram-pivarotana, fitaovana ary fiasa azo atao. Ampitahao ao amin’ny pejy Vidiny ny fetra sy môdely atolotra alohan’ny hisafidianana. Ireo fetra aseho rehefa mandefa fangatahana no ampiharina; mifandraisa amin’ny fanohanana raha mila fikirakirana na fanavaozana mifanaraka.',
+ 'Licences', 30),
+('20000000-0000-0000-0000-000000000002',
+ 'Que faire si je remplace un ordinateur ou une tablette ?',
+ 'Avant le remplacement, vérifiez la limite d’appareils de votre offre et l’état d’association des équipements dans votre compte. Si l’ancien appareil reste associé ou si la limite est atteinte, contactez le support Varotra avec l’adresse du compte et le numéro de suivi de la licence. N’envoyez jamais votre clé complète sur un canal public.',
+ 'What should I do if I replace a computer or tablet?',
+ 'Before replacing the device, check your plan’s device limit and the linked equipment in your account. If the old device remains linked or the limit is reached, contact Varotra support with the account email and license tracking number. Never send your full key through a public channel.',
+ 'Inona no atao raha soloina ny solosaina na takelaka?',
+ 'Alohan’ny hanoloana fitaovana dia jereo ny fetran’ny fitaovana ao amin’ny tolotrao sy ny fitaovana mifandray amin’ny kaontinao. Raha mbola mifandray ny taloha na efa tratra ny fetra dia mifandraisa amin’ny fanohanana Varotra miaraka amin’ny adiresy kaonty sy laharana fanaraha-maso. Aza mandefa ny lakile feno amin’ny sehatra ho an’ny besinimaro.',
+ 'Appareils', 40),
+('20000000-0000-0000-0000-000000000003',
+ 'Comment savoir si mes données sont synchronisées ?',
+ 'Ouvrez l’indicateur de synchronisation dans l’application et vérifiez qu’il n’indique aucun élément en attente, aucune erreur et aucun conflit. Une connexion internet seule ne suffit pas : l’appareil doit être associé au bon établissement et disposer d’un accès valide au service central. En cas d’erreur persistante, transmettez au support le message affiché.',
+ 'How can I check whether my data is synchronized?',
+ 'Open the synchronization indicator in the app and confirm that it shows no pending items, failures, or conflicts. Internet access alone is not enough: the device must be linked to the correct establishment and have valid access to the central service. If an error persists, send the displayed message to support.',
+ 'Ahoana no ahafantarana raha efa nifanaraka ny angona?',
+ 'Sokafy ao amin’ny rindranasa ny mari-pamantarana fampifanarahana ary hamarino fa tsy misy singa miandry, fahadisoana na fifanoherana. Tsy ampy ny internet fotsiny: tsy maintsy mifandray amin’ny toeram-pivarotana marina ilay fitaovana ary manana zo miditra amin’ny serivisy afovoany. Raha mbola misy olana dia alefaso amin’ny fanohanana ny hafatra miseho.',
+ 'Technique', 50),
+('20000000-0000-0000-0000-000000000004',
+ 'Comment télécharger une mise à jour officielle ?',
+ 'Utilisez uniquement la page Téléchargements du portail Varotra. Consultez la version publiée, la plateforme et les prérequis indiqués pour chaque fichier. Sauvegardez les données importantes avant toute mise à jour et évitez les fichiers issus de sources non officielles.',
+ 'How do I download an official update?',
+ 'Use only the Downloads page on the Varotra portal. Review the published version, platform, and requirements listed for each file. Back up important data before updating and avoid files from unofficial sources.',
+ 'Ahoana no hisintonana fanavaozana ofisialy?',
+ 'Ampiasao ihany ny pejy Fisintonana ao amin’ny vavahady Varotra. Jereo ny kinova navoaka, ny sehatra ary ny fepetra ilaina ho an’ny rakitra tsirairay. Tehirizo aloha ny angona manan-danja alohan’ny fanavaozana ary ialao ny rakitra avy amin’ny loharano tsy ofisialy.',
+ 'Logiciel', 60),
+('20000000-0000-0000-0000-000000000005',
+ 'Comment le paiement d’une demande de licence est-il vérifié ?',
+ 'Après soumission de la demande, un numéro de suivi vous est attribué. Le paiement par Mobile Money ou virement est vérifié manuellement par l’administration avant toute génération de licence. Conservez la référence utilisée pour le paiement afin de faciliter le contrôle.',
+ 'How is a license request payment verified?',
+ 'After submission, a tracking number is issued for the request. Mobile Money or bank-transfer payments are manually verified by administration before a license is generated. Keep the payment reference available to facilitate verification.',
+ 'Ahoana ny fanamarinana ny fandoavana fangatahana fahazoan-dalana?',
+ 'Aorian’ny fandefasana ny fangatahana dia omena laharana fanaraha-maso. Hamarinina tanana amin’ny fitantanana ny fandoavana Mobile Money na famindrana alohan’ny hamoahana fahazoan-dalana. Tehirizo ny fanondro fampiasaina amin’ny fandoavana mba hanamora ny fanaraha-maso.',
+ 'Facturation', 70),
+('20000000-0000-0000-0000-000000000006',
+ 'Comment contacter le support Varotra ?',
+ 'Écrivez à contact@varotra.site ou utilisez WhatsApp au +261 33 40 161 36 depuis la page Contact. Indiquez votre adresse de compte, le numéro de suivi concerné, la plateforme utilisée et une description précise du problème. Ne transmettez jamais votre mot de passe ni une clé de licence complète.',
+ 'How do I contact Varotra support?',
+ 'Email contact@varotra.site or use WhatsApp at +261 33 40 161 36 from the Contact page. Include your account email, relevant tracking number, platform, and a precise description of the issue. Never send your password or a full license key.',
+ 'Ahoana no hifandraisana amin’ny fanohanana Varotra?',
+ 'Soraty amin’ny contact@varotra.site na ampiasao ny WhatsApp +261 33 40 161 36 ao amin’ny pejy Fifandraisana. Ampidiro ny adiresy kaontinao, laharana fanaraha-maso, sehatra ampiasaina, ary famaritana mazava ny olana. Aza mandefa mihitsy ny tenimiafina na lakile feno.',
+ 'Support', 80)
+ON CONFLICT (id) DO UPDATE SET
+    question_fr = EXCLUDED.question_fr,
+    answer_fr = EXCLUDED.answer_fr,
+    question_en = EXCLUDED.question_en,
+    answer_en = EXCLUDED.answer_en,
+    question_mg = EXCLUDED.question_mg,
+    answer_mg = EXCLUDED.answer_mg,
+    category = EXCLUDED.category,
+    sort_order = EXCLUDED.sort_order,
+    updated_at = now();

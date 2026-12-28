@@ -57,9 +57,8 @@ RBAC serveur, invitations, appareils, audit central et synchronisation hors conn
 ## Démarrage
 
 ```bash
-cp varotra-server/.env.example varotra-server/.env   # puis adapter
-export $(grep -v '^#' varotra-server/.env | xargs)
-cargo run -p varotra-server
+cp deploy/.env.example deploy/.env   # puis adapter
+cargo run -p varotra-server         # charge deploy/.env automatiquement en local
 ```
 
 Prérequis : PostgreSQL 14+ accessible via `VAROTRA_DATABASE_URL`.
@@ -68,12 +67,19 @@ avec TLS (`sslmode=require`), puis laisser les migrations SQLx du serveur créer
 Le serveur conserve son authentification JWT/RBAC; aucune clé Supabase `anon` ou
 `service_role` n'est requise dans l'application.
 
-Pour Docker avec la base locale : `docker compose -f deploy/docker-compose.yml up -d --build`.
-Pour Docker avec Supabase : copier `deploy/.env.example` en `deploy/.env`, renseigner
+L'API lit aussi `deploy/.env` depuis la racine en exécution locale. Remplissez
+`VAROTRA_DATABASE_URL`, `VAROTRA_JWT_SECRET` et `VAROTRA_ALLOWED_ORIGINS`;
+pour le portail, configurez également `VAROTRA_PLATFORM_ADMIN_EMAILS`,
+`VAROTRA_LICENSE_SIGNING_KEY_B64` et les paramètres `BREVO_*`.
+
+Pour Docker avec la base locale : depuis la racine, lancer
+`docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build`.
+Pour Docker avec Supabase : renseigner
 `VAROTRA_DATABASE_URL` et `VAROTRA_JWT_SECRET`, puis lancer
 `docker compose --env-file deploy/.env -f deploy/docker-compose.supabase.yml up -d --build`.
-Les paramètres `BREVO_*` sont réservés au branchement ultérieur des emails support/contact;
-l'envoi Brevo n'est pas activé dans cette version.
+Render ne lit pas ce fichier local : renseignez les mêmes variables serveur dans
+les réglages du service Render. Les variables publiques `VITE_*` sont à renseigner
+dans les réglages de build Vercel ou chargées depuis `deploy/.env` en local.
 
 ## Tests
 

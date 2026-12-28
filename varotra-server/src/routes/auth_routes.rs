@@ -3,7 +3,7 @@
 //! politique que le client), JWT d'accès court + refresh révocable avec
 //! rotation, sessions persistées dans `device_sessions`.
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
@@ -21,7 +21,7 @@ use crate::state::AppState;
 
 const MAX_ATTEMPTS: i32 = 5;
 const LOCK_MINUTES: i64 = 15;
-const TWO_FACTOR_CODE_MINUTES: i64 = 10;
+const TWO_FACTOR_CODE_MINUTES: i64 = 5;
 const TWO_FACTOR_RESEND_SECONDS: i64 = 60;
 const TWO_FACTOR_MAX_ATTEMPTS: i32 = 5;
 const TWO_FACTOR_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -43,6 +43,57 @@ pub struct RegisterRequest {
 pub struct LoginRequest {
     pub email: String,
     pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EmailAvailabilityRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EmailAvailabilityDto {
+    pub available: bool,
+}
+
+pub async fn email_availability(
+    State(state): State<AppState>,
+    Query(req): Query<EmailAvailabilityRequest>,
+) -> AppResult<Json<EmailAvailabilityDto>> {
+    let email = normalize_email(&req.email)?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM account_users WHERE email = $1)")
+            .bind(email)
+            .fetch_one(&state.pool)
+            .await?;
+    Ok(Json(EmailAvailabilityDto { available: !exists }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleLoginRequest {
+    pub id_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FirebaseIdentityLookup {
+    users: Vec<FirebaseIdentityUser>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FirebaseIdentityUser {
+    email: String,
+    email_verified: bool,
+    display_name: Option<String>,
+    #[serde(default)]
+    provider_user_info: Vec<FirebaseProviderInfo>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FirebaseProviderInfo {
+    provider_id: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -131,9 +182,22 @@ pub async fn register(
         return Err(AppError::BadRequest("nom complet requis".to_string()));
     }
 
-    if req.password.len() < 8 {
+    let password_is_strong = req.password.len() >= 8
+        && req
+            .password
+            .chars()
+            .any(|character| character.is_ascii_lowercase())
+        && req
+            .password
+            .chars()
+            .any(|character| character.is_ascii_uppercase())
+        && req
+            .password
+            .chars()
+            .any(|character| character.is_ascii_digit());
+    if !password_is_strong {
         return Err(AppError::BadRequest(
-            "mot de passe : 8 caractères minimum".to_string(),
+            "mot de passe : 8 caractères minimum avec majuscule, minuscule et chiffre".to_string(),
         ));
     }
     let hash = password::hash_password(&req.password)
@@ -278,6 +342,107 @@ pub async fn login(
         .bind(account.id)
         .execute(&state.pool)
         .await?;
+    Ok(Json(
+        create_login_challenge(&state, account.id, &email).await?,
+    ))
+}
+
+pub async fn google_login(
+    State(state): State<AppState>,
+    Json(req): Json<GoogleLoginRequest>,
+) -> AppResult<Json<LoginChallengeDto>> {
+    let id_token = req.id_token.trim();
+    if id_token.is_empty() || id_token.len() > 8192 {
+        return Err(AppError::Unauthorized(
+            "identité Google invalide".to_string(),
+        ));
+    }
+    let api_key = state
+        .config
+        .firebase_web_api_key
+        .as_deref()
+        .ok_or_else(|| {
+            AppError::Unavailable("authentification Google non configurée".to_string())
+        })?;
+    let response = reqwest::Client::new()
+        .post(format!(
+            "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={api_key}"
+        ))
+        .json(&serde_json::json!({ "idToken": id_token }))
+        .send()
+        .await
+        .map_err(|error| AppError::Unavailable(format!("Firebase Auth indisponible : {error}")))?;
+    if !response.status().is_success() {
+        return Err(AppError::Unauthorized(
+            "identité Google invalide".to_string(),
+        ));
+    }
+    let identity: FirebaseIdentityLookup = response.json().await.map_err(|error| {
+        AppError::Unavailable(format!("réponse Firebase Auth invalide : {error}"))
+    })?;
+    let user = identity
+        .users
+        .into_iter()
+        .next()
+        .filter(|user| {
+            user.email_verified
+                && user
+                    .provider_user_info
+                    .iter()
+                    .any(|provider| provider.provider_id == "google.com")
+        })
+        .ok_or_else(|| AppError::Unauthorized("connexion Google vérifiée requise".to_string()))?;
+    let email = normalize_email(&user.email)?;
+    let existing: Option<(Uuid, bool)> =
+        sqlx::query_as("SELECT id, is_active FROM account_users WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?;
+    let account_id = if let Some((id, is_active)) = existing {
+        if !is_active {
+            return Err(AppError::Forbidden("compte désactivé".to_string()));
+        }
+        id
+    } else {
+        let unusable_password = generate_secret(32);
+        let password_hash = password::hash_password(&unusable_password)
+            .map_err(|error| AppError::Internal(format!("hachage du compte Google : {error}")))?;
+        let id = Uuid::new_v4();
+        let name = user
+            .display_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| email.split('@').next().unwrap_or("Client Varotra"))
+            .trim()
+            .to_string();
+        sqlx::query(
+            "INSERT INTO account_users \
+             (id, email, password_hash, full_name, account_type, is_active, failed_attempts, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, 'user', TRUE, 0, now(), now()) \
+             ON CONFLICT (email) DO NOTHING",
+        )
+        .bind(id)
+        .bind(&email)
+        .bind(password_hash)
+        .bind(name)
+        .execute(&state.pool)
+        .await?;
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM account_users WHERE email = $1 AND is_active")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| AppError::Conflict("impossible de créer le compte Google".to_string()))?
+    };
+    Ok(Json(
+        create_login_challenge(&state, account_id, &email).await?,
+    ))
+}
+
+async fn create_login_challenge(
+    state: &AppState,
+    user_id: Uuid,
+    email: &str,
+) -> AppResult<LoginChallengeDto> {
     let mailer = BrevoMailer::from_config(&state.config)
         .ok_or_else(|| AppError::Unavailable("service email indisponible".to_string()))?;
     let challenge_id = Uuid::new_v4();
@@ -288,14 +453,14 @@ pub async fn login(
     let resend_available_at = now + chrono::Duration::seconds(TWO_FACTOR_RESEND_SECONDS);
     let mut transaction = state.pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text))")
-        .bind(account.id)
+        .bind(user_id)
         .execute(&mut *transaction)
         .await?;
     let active_resend_at: Option<DateTime<Utc>> = sqlx::query_scalar(
         "SELECT resend_available_at FROM central_login_challenges \
          WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()",
     )
-    .bind(account.id)
+    .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await?;
     if active_resend_at.is_some_and(|available_at| available_at > now) {
@@ -310,11 +475,10 @@ pub async fn login(
          ON CONFLICT (user_id) DO UPDATE SET \
          id = EXCLUDED.id, challenge_token_hash = EXCLUDED.challenge_token_hash, \
          code_hash = EXCLUDED.code_hash, attempts = 0, expires_at = EXCLUDED.expires_at, \
-         resend_available_at = EXCLUDED.resend_available_at, used_at = NULL, \
-         updated_at = EXCLUDED.updated_at",
+         resend_available_at = EXCLUDED.resend_available_at, used_at = NULL, updated_at = EXCLUDED.updated_at",
     )
     .bind(challenge_id)
-    .bind(account.id)
+    .bind(user_id)
     .bind(hash_secret(&challenge_token))
     .bind(hash_secret(&code))
     .bind(expires_at)
@@ -323,7 +487,7 @@ pub async fn login(
     .execute(&mut *transaction)
     .await?;
     mailer
-        .send_verification_code(&email, &code, TWO_FACTOR_CODE_MINUTES)
+        .send_verification_code(email, &code, TWO_FACTOR_CODE_MINUTES)
         .await?;
     transaction.commit().await?;
     if let Err(error) = sqlx::query(
@@ -331,7 +495,7 @@ pub async fn login(
          VALUES ($1, $2, 'auth.two_factor_issued', 'login_challenge', $3, '{}'::jsonb)",
     )
     .bind(Uuid::new_v4())
-    .bind(account.id)
+    .bind(user_id)
     .bind(challenge_id)
     .execute(&state.pool)
     .await
@@ -341,12 +505,12 @@ pub async fn login(
             "impossible d'enregistrer l'émission du challenge 2FA"
         );
     }
-    Ok(Json(LoginChallengeDto {
+    Ok(LoginChallengeDto {
         challenge_id: challenge_id.to_string(),
         challenge_token,
         expires_at: expires_at.to_rfc3339(),
         resend_after_seconds: TWO_FACTOR_RESEND_SECONDS,
-    }))
+    })
 }
 
 #[utoipa::path(post, path = "/v1/auth/two-factor/resend", tag = "auth",
