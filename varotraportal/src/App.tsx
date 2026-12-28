@@ -67,7 +67,12 @@ function AppShell() {
       </div>
       <main className="min-w-0 flex-1">
         <AnimatePresence mode="wait">
-          <PageTransition routeKey={route}>{renderPage()}</PageTransition>
+          <PageTransition
+            routeKey={isReferencePage ? 'portal-area' : route}
+            animateOnMount={!isReferencePage}
+          >
+            {renderPage()}
+          </PageTransition>
         </AnimatePresence>
       </main>
       {isCompactFooterPage ? null : (

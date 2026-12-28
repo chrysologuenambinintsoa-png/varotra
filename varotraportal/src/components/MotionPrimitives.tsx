@@ -56,14 +56,16 @@ export function BackToTopButton() {
 export function PageTransition({
   routeKey,
   children,
+  animateOnMount = true,
 }: {
   routeKey: string;
   children: ReactNode;
+  animateOnMount?: boolean;
 }) {
   return (
     <motion.div
       key={routeKey}
-      initial={{ opacity: 0, y: 10 }}
+      initial={animateOnMount ? { opacity: 0, y: 10 } : false}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6 }}
       transition={{ duration: 0.28, ease: VAROTRA_EASE }}

@@ -34,14 +34,14 @@ export function PortalLoadingSkeleton({ variant, label, isAdmin = false }: Porta
               <SkeletonBlock className="mt-5 h-8 w-72 max-w-full" />
               <SkeletonBlock className="mt-3 h-4 w-96 max-w-full" />
               <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {Array.from({ length: 4 }, (_, index) => (
+                {Array.from({ length: isAdmin ? 8 : 4 }, (_, index) => (
                   <div key={index} className="rounded-[12px] border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D1A2E]">
                     <SkeletonBlock className="h-3 w-2/3" />
                     <SkeletonBlock className="mt-3 h-7 w-1/3" />
                   </div>
                 ))}
               </div>
-              <TableSkeleton />
+              <TableSkeleton columnCount={isAdmin ? 8 : 7} />
             </main>
           </div>
         </div>
@@ -92,7 +92,7 @@ export function PortalLoadingSkeleton({ variant, label, isAdmin = false }: Porta
               </section>
             ))}
           </div>
-          <TableSkeleton />
+          <TableSkeleton columnCount={isAdmin ? 8 : 7} />
         </>
       );
     }
@@ -141,7 +141,7 @@ export function PortalLoadingSkeleton({ variant, label, isAdmin = false }: Porta
   );
 }
 
-function TableSkeleton() {
+function TableSkeleton({ columnCount = 6 }: { columnCount?: number }) {
   return (
     <section className="overflow-hidden rounded-[14px] border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0D1A2E]">
       <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
@@ -153,8 +153,8 @@ function TableSkeleton() {
       </div>
       <div className="space-y-5 p-5">
         {[0, 1, 2, 3, 4].map((row) => (
-          <div key={row} className="grid grid-cols-4 items-center gap-4 sm:grid-cols-6">
-            {Array.from({ length: 6 }, (_, column) => (
+          <div key={row} className={`grid grid-cols-4 items-center gap-4 sm:grid-cols-6 ${columnCount > 6 ? 'xl:grid-cols-8' : ''}`}>
+            {Array.from({ length: columnCount }, (_, column) => (
               <SkeletonBlock key={column} className={`${column > 2 ? 'hidden sm:block' : ''} h-3 ${column === 0 ? 'w-4/5' : 'w-full'}`} />
             ))}
           </div>

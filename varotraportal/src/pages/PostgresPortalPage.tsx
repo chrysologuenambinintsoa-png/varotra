@@ -468,13 +468,15 @@ export function PostgresPortalPage() {
         throw new PortalApiError(0, 'Nous ne parvenons pas à joindre les services Varotra pour le moment. Vérifiez votre connexion Internet, puis réessayez.');
       }
       if (!response.ok) {
-        let message = `Erreur du serveur (${response.status}).`;
-        try {
-          const body = await response.json() as { error?: string; message?: string };
-          message = body.error || body.message || message;
-        } catch {
-          if (controller.signal.aborted) {
-            throw new PortalApiError(0, 'Le serveur Varotra ne répond pas. Vérifiez votre connexion puis réessayez.');
+        let message = response.status >= 500 ? t('portal.serverError') : t('portal.requestFailed');
+        if (response.status < 500) {
+          try {
+            const body = await response.json() as { error?: string; message?: string };
+            message = body.error || body.message || message;
+          } catch {
+            if (controller.signal.aborted) {
+              throw new PortalApiError(0, 'Le serveur Varotra ne répond pas. Vérifiez votre connexion puis réessayez.');
+            }
           }
         }
         throw new PortalApiError(response.status, message);
@@ -489,7 +491,7 @@ export function PostgresPortalPage() {
     } finally {
       window.clearTimeout(timeoutId);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (mode !== 'register' || !email.trim() || !email.includes('@')) {
@@ -836,7 +838,21 @@ export function PostgresPortalPage() {
       setMode('verify');
       setCode('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('auth.loginError'));
+      if (cause instanceof PortalApiError) {
+        if (cause.status === 401 || cause.status === 403) {
+          setError(t('auth.invalidCredentials'));
+        } else if (cause.status === 429) {
+          setError(t('auth.loginRateLimited'));
+        } else if (cause.status === 0) {
+          setError(t('auth.loginUnavailable'));
+        } else if (cause.status >= 500) {
+          setError(t('auth.loginTemporaryError'));
+        } else {
+          setError(t('auth.loginError'));
+        }
+      } else {
+        setError(t('auth.loginError'));
+      }
     } finally {
       setBusy(false);
       setAuthLoading(false);
@@ -1929,13 +1945,6 @@ export function PostgresPortalPage() {
             </nav>
           </aside>
           <main className="mx-auto min-w-0 w-full max-w-326 bg-[#f4f6f9] px-4 py-5 sm:px-7 lg:px-8 lg:py-6.5 dark:bg-[#07111f]">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 text-xs text-slate-500 dark:border-slate-800">
-              <span>{isAdmin ? t('admin.title') : t('client.title')} · {t('portal.dataSynced')}</span>
-              <div className="flex items-center gap-2">
-                <span>{user.email}</span>
-                {isAdmin && <button type="button" onClick={() => tokens && void loadAdminData(tokens.access_token)} className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:text-[#EA580C] dark:border-slate-700 dark:bg-[#0D1A2E]" aria-label={t('portal.refreshData')}><RefreshCw className="h-3.5 w-3.5" /></button>}
-              </div>
-            </div>
             <div className="mb-5 flex items-center gap-1.5 text-xs text-slate-400">
               <span className="font-semibold text-[#0B1F3A] dark:text-slate-200">{isAdmin ? t('admin.title') : t('client.title')}</span>
               <ChevronRight className="h-3.5 w-3.5" />
@@ -1955,6 +1964,7 @@ export function PostgresPortalPage() {
                   <button type="button" onClick={() => setActiveTab('licenses')} className="rounded-[9px] border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-slate-400 dark:border-slate-700 dark:bg-[#0D1A2E] dark:text-slate-200">{t('client.tabLicenses')}</button>
                   <button type="button" onClick={() => setActiveTab('request')} className="rounded-[9px] bg-[#0B1F3A] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#122e55] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]">{t('client.tabRequest')}</button>
                 </>}
+                {isAdmin && <button type="button" onClick={() => tokens && void loadAdminData(tokens.access_token)} className="rounded-md border border-slate-300 bg-white p-2 text-slate-600 hover:text-[#EA580C] dark:border-slate-700 dark:bg-[#0D1A2E] dark:text-slate-300" aria-label={t('portal.refreshData')}><RefreshCw className="h-4 w-4" /></button>}
                 {isAdmin && activeTab === 'overview' && <button type="button" onClick={() => setActiveTab('requests')} className="rounded-[9px] bg-[#0B1F3A] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#122e55] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]">{t('portal.processPendingRequests')}</button>}
               </div>
             </div>
