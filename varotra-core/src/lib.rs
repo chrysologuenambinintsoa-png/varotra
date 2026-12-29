@@ -37,4 +37,4 @@ pub use errors::CoreError;
 
 /// Clé publique Ed25519 intégrée au logiciel (base64, 32 octets).
 /// La clé privée correspondante reste hors ligne et ne doit jamais être distribuée.
-pub const LICENSE_PUBLIC_KEY_B64: &str = "AR9PK2Ia/K/PnZKj0IdHeeh1dHbwMk5m7QcnIlQ2sCM=";
+pub const LICENSE_PUBLIC_KEY_B64: &str = "0tB9aOL1CVmWBiRhFVIPDdgFwjt36WWCwAOaiUZP1cA=";
