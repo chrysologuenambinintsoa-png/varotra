@@ -155,6 +155,11 @@ export class CloudClient {
       revokePushToken: (deviceId) => this.request("DELETE", `/devices/${deviceId}/push-token`),
       storePushOutbox: (storeId, status, limit = 100) =>
         this.request("GET", `/stores/${storeId}/push/outbox?limit=${limit}${status ? `&status=${status}` : ""}`),
+      deviceNotifications: () => this.request("GET", "/devices/me/notifications"),
+      markDeviceNotificationRead: (id) =>
+        this.request("POST", `/devices/me/notifications/${encodeURIComponent(id)}/read`),
+      markAllDeviceNotificationsRead: () =>
+        this.request("POST", "/devices/me/notifications/read-all"),
     };
   }
 

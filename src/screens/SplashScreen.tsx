@@ -51,8 +51,24 @@ export function SplashScreen(props: { onDone: () => void }) {
 
   return (
     <div className="splash">
+      <div className="splash-scene" aria-hidden="true">
+        <div className="splash-aura" />
+        <div className="splash-orbit splash-orbit--one"><span /></div>
+        <div className="splash-orbit splash-orbit--two"><span /></div>
+        <div className="splash-orbit splash-orbit--three"><span /></div>
+        <div className="splash-cube splash-cube--one"><i /><i /><i /></div>
+        <div className="splash-cube splash-cube--two"><i /><i /><i /></div>
+        <div className="splash-cube splash-cube--three"><i /><i /><i /></div>
+        <div className="splash-cube splash-cube--four"><i /><i /><i /></div>
+        <div className="splash-particles">
+          {Array.from({ length: 18 }, (_, index) => <i key={index} />)}
+        </div>
+      </div>
       <div className="splash-logo-panel">
-        <img src="/brand/Varotra_logo_anime.svg" alt="VAROTRA" />
+        <img
+          src="/brand/Varotra_logo_anime.svg"
+          alt="VAROTRA"
+        />
       </div>
       <LegalFooter className="splash-legal-footer" />
     </div>

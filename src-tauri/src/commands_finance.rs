@@ -552,6 +552,52 @@ pub fn notifications_mark_read(state: State<AppState>, token: String, id: Option
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteNotification {
+    id: String,
+    title: String,
+    body: String,
+    kind: String,
+    created_at: String,
+    read_at: Option<String>,
+}
+
+#[tauri::command]
+pub fn notifications_import_remote(
+    state: State<AppState>,
+    token: String,
+    notifications: Vec<RemoteNotification>,
+) -> R<Vec<String>> {
+    let _auth_ctx = ctx(&state, &token)?;
+    let mut guard = conn(&state)?;
+    let c = guard.as_mut().unwrap();
+    let tx = c.transaction().map_err(err)?;
+    let mut inserted = Vec::new();
+    for notification in notifications {
+        let changed = tx
+            .execute(
+                "INSERT OR IGNORE INTO notifications
+                 (id, level, title, message, module, entity_id, is_read, created_at)
+                 VALUES (?1, 'info', ?2, ?3, 'platform', ?4, ?5, ?6)",
+                rusqlite::params![
+                    notification.id,
+                    notification.title,
+                    notification.body,
+                    notification.kind,
+                    i64::from(notification.read_at.is_some()),
+                    notification.created_at
+                ],
+            )
+            .map_err(err)?;
+        if changed > 0 && notification.read_at.is_none() {
+            inserted.push(notification.id);
+        }
+    }
+    tx.commit().map_err(err)?;
+    Ok(inserted)
+}
+
 // ---------------------------------------------------------------------------
 // Sauvegardes
 // ---------------------------------------------------------------------------

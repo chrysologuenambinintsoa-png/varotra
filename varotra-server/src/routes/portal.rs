@@ -787,7 +787,9 @@ pub async fn change_password(
     tx.commit().await?;
     if let Some(mailer) = crate::email::BrevoMailer::from_config(&state.config) {
         let link = format!("https://varotra.site/?portal=password-change&token={token}");
-        mailer.send_password_change_confirmation(&email, &link).await?;
+        mailer
+            .send_password_change_confirmation(&email, &link)
+            .await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -855,10 +857,14 @@ pub async fn confirm_password_reset(
     };
 
     let new_hash = if purpose == "change_password" {
-        pending_password_hash.ok_or_else(|| AppError::BadRequest("confirmation de changement invalide".to_string()))?
+        pending_password_hash.ok_or_else(|| {
+            AppError::BadRequest("confirmation de changement invalide".to_string())
+        })?
     } else {
         let Some(new_password) = req.new_password else {
-            return Err(AppError::BadRequest("nouveau mot de passe requis".to_string()));
+            return Err(AppError::BadRequest(
+                "nouveau mot de passe requis".to_string(),
+            ));
         };
         if new_password.len() < 8 || new_password.len() > 128 {
             return Err(AppError::BadRequest(
@@ -869,19 +875,19 @@ pub async fn confirm_password_reset(
             .map_err(|error| AppError::Internal(format!("hachage du mot de passe : {error}")))?
     };
     if req.token.len() < 32 {
-        return Err(AppError::BadRequest("lien de réinitialisation invalide".to_string()));
+        return Err(AppError::BadRequest(
+            "lien de réinitialisation invalide".to_string(),
+        ));
     }
     sqlx::query("UPDATE account_users SET password_hash = $1, updated_at = now() WHERE id = $2")
         .bind(new_hash)
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "UPDATE password_reset_tokens SET used_at = now() WHERE id = $1",
-    )
-    .bind(reset_id)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE password_reset_tokens SET used_at = now() WHERE id = $1")
+        .bind(reset_id)
+        .execute(&mut *tx)
+        .await?;
     let revoke_reason = if purpose == "change_password" {
         "mot de passe modifié après confirmation"
     } else {
@@ -989,6 +995,7 @@ pub async fn create_ticket(
         ));
     }
     let id = Uuid::new_v4();
+    let mut tx = state.pool.begin().await?;
     let ticket: Value = sqlx::query_scalar(
         "INSERT INTO portal_support_tickets (id, user_id, subject, category, message) \
          VALUES ($1, $2, $3, $4, $5) \
@@ -1001,8 +1008,18 @@ pub async fn create_ticket(
     .bind(subject)
     .bind(category)
     .bind(message)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+    crate::notifications::enqueue_admins(
+        &mut tx,
+        &state.config.platform_admin_emails,
+        "support_ticket",
+        "Nouveau message du support",
+        subject,
+        &serde_json::json!({ "tab": "messages", "ticketId": id }),
+    )
+    .await?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(ticket)))
 }
 
@@ -1038,6 +1055,15 @@ pub async fn reply_ticket(
             "réponse obligatoire (5000 caractères maximum)".to_string(),
         ));
     }
+    let mut tx = state.pool.begin().await?;
+    let owner_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM portal_support_tickets WHERE id = $1 FOR UPDATE")
+            .bind(ticket_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(owner_id) = owner_id else {
+        return Err(AppError::NotFound("ticket introuvable".to_string()));
+    };
     let ticket: Option<Value> = sqlx::query_scalar(
         "UPDATE portal_support_tickets SET admin_reply = $1, replied_by = $2, \
          replied_at = now(), status = CASE WHEN $3 THEN 'closed' ELSE 'answered' END, \
@@ -1049,11 +1075,20 @@ pub async fn reply_ticket(
     .bind(admin_id)
     .bind(req.close)
     .bind(ticket_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await?;
-    ticket
-        .map(Json)
-        .ok_or_else(|| AppError::NotFound("ticket introuvable".to_string()))
+    let ticket = ticket.ok_or_else(|| AppError::NotFound("ticket introuvable".to_string()))?;
+    crate::notifications::enqueue(
+        &mut tx,
+        owner_id,
+        "support_reply",
+        "Réponse du support Varotra",
+        "Votre demande d’assistance a reçu une réponse.",
+        &serde_json::json!({ "tab": "support", "ticketId": ticket_id }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ticket))
 }
 
 pub async fn admin_audit_logs(
@@ -1409,6 +1444,27 @@ pub async fn create_license_request(
         &admin_html,
     )
     .await?;
+    crate::notifications::enqueue_admins(
+        &mut tx,
+        &state.config.platform_admin_emails,
+        "license_request",
+        "Nouvelle demande de licence",
+        &format!("{} — {}", request_reference(id), store_name),
+        &serde_json::json!({ "tab": "requests", "requestId": id }),
+    )
+    .await?;
+    crate::notifications::enqueue(
+        &mut tx,
+        user_id,
+        "license_request_received",
+        "Demande de licence envoyée",
+        &format!(
+            "Votre demande {} a bien été enregistrée.",
+            request_reference(id)
+        ),
+        &serde_json::json!({ "tab": "requests", "requestId": id }),
+    )
+    .await?;
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
@@ -1576,6 +1632,11 @@ pub async fn decide_license_request(
             "cette demande a déjà été traitée".to_string(),
         ));
     }
+    let owner_id: Uuid =
+        sqlx::query_scalar("SELECT user_id FROM portal_license_requests WHERE id = $1")
+            .bind(request_id)
+            .fetch_one(&mut *tx)
+            .await?;
 
     let mut store_id = None;
     if req.decision == "approve" {
@@ -1855,6 +1916,31 @@ pub async fn decide_license_request(
         )
     };
     mail_outbox::enqueue(&mut tx, &request.email, email_subject, &email_html).await?;
+    let approved = req.decision == "approve";
+    crate::notifications::enqueue(
+        &mut tx,
+        owner_id,
+        if approved {
+            "license_approved"
+        } else {
+            "license_rejected"
+        },
+        if approved {
+            "Votre demande de licence a été approuvée"
+        } else {
+            "Votre demande de licence a été refusée"
+        },
+        &format!(
+            "Demande {} : {}",
+            reference,
+            if approved { "approuvée" } else { "refusée" }
+        ),
+        &serde_json::json!({
+            "tab": if approved { "licenses" } else { "requests" },
+            "requestId": request_id
+        }),
+    )
+    .await?;
     tx.commit().await?;
 
     let payment_status = if req.decision == "approve" && !request.payment_reference.is_empty() {
@@ -2172,6 +2258,23 @@ pub async fn set_user_status(
         .execute(&mut *tx)
         .await?;
     }
+    crate::notifications::enqueue(
+        &mut tx,
+        user_id,
+        "account_security",
+        if req.is_active {
+            "Votre compte Varotra a été réactivé"
+        } else {
+            "Votre compte Varotra a été suspendu"
+        },
+        if req.is_active {
+            "Un administrateur a rétabli l’accès à votre compte."
+        } else {
+            "Un administrateur a suspendu l’accès à votre compte."
+        },
+        &serde_json::json!({ "tab": "profile" }),
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO audit_log (id, actor, action, entity_type, entity_id, detail) \
          VALUES ($1, $2, $3, 'account_user', $4, $5)",

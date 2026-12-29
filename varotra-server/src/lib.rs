@@ -9,6 +9,7 @@ pub mod config;
 pub mod email;
 pub mod error;
 pub mod mail_outbox;
+pub mod notifications;
 pub mod openapi;
 pub mod push;
 pub mod rbac;

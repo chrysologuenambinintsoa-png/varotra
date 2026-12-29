@@ -49,6 +49,7 @@ pub struct Config {
     /// Origines navigateur autorisées (app.varotra.site, www.varotra.site).
     pub allowed_origins: Vec<String>,
     pub firebase_web_api_key: Option<String>,
+    pub firebase_service_account_json: Option<SecretString>,
     pub cloudflare_turnstile_secret_key: Option<SecretString>,
     pub brevo_api_key: Option<String>,
     pub brevo_sender_email: Option<String>,
@@ -103,6 +104,19 @@ impl Config {
             .collect();
         let license_signing_key_b64 = optional_env("VAROTRA_LICENSE_SIGNING_KEY_B64");
         let firebase_web_api_key = optional_env("FIREBASE_WEB_API_KEY");
+        let firebase_service_account_json =
+            optional_env("FIREBASE_SERVICE_ACCOUNT_JSON").map(SecretString::new);
+        if let Some(service_account) = &firebase_service_account_json {
+            let value: serde_json::Value =
+                serde_json::from_str(service_account.expose()).map_err(|_| {
+                    "FIREBASE_SERVICE_ACCOUNT_JSON doit être un JSON valide".to_string()
+                })?;
+            for key in ["project_id", "client_email", "private_key"] {
+                if value.get(key).and_then(serde_json::Value::as_str).is_none() {
+                    return Err(format!("FIREBASE_SERVICE_ACCOUNT_JSON doit contenir {key}"));
+                }
+            }
+        }
         let cloudflare_turnstile_secret_key =
             optional_env("CLOUDFLARE_TURNSTILE_SECRET_KEY").map(SecretString::new);
         if let Some(encoded) = &license_signing_key_b64 {
@@ -156,6 +170,7 @@ impl Config {
             license_grace_days: parse_env_i64("VAROTRA_LICENSE_GRACE_DAYS", 7),
             allowed_origins,
             firebase_web_api_key,
+            firebase_service_account_json,
             cloudflare_turnstile_secret_key,
             brevo_api_key,
             brevo_sender_email,

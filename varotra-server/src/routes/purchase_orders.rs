@@ -416,7 +416,9 @@ pub async fn post_order_message(
     if exists.is_none() {
         return Err(AppError::NotFound("commande introuvable".to_string()));
     }
-    let actor = Uuid::parse_str(&auth.user_id).ok();
+    let actor = Uuid::parse_str(&auth.user_id)
+        .map_err(|_| AppError::Unauthorized("compte invalide".to_string()))?;
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO purchase_order_messages (id, order_id, sender_side, sender_user, body) \
          VALUES ($1, $2, 'store', $3, $4)",
@@ -425,25 +427,29 @@ pub async fn post_order_message(
     .bind(po_id)
     .bind(actor)
     .bind(body)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
-    // Déclencheur push (Phase 13) : message sur la commande → appareils du
-    // magasin pourvus d'un jeton. L'échec de notification n'est jamais bloquant.
-    if let Ok(mut tx) = state.pool.begin().await {
-        let _ = crate::push::enqueue(
-            &mut tx,
-            store_id,
-            "supplier_message",
-            "Nouveau message sur une commande fournisseur",
-            &format!("Commande {po_id} : {body}"),
-            &serde_json::json!({ "orderId": po_id, "senderSide": "store" }),
-            None,
-        )
-        .await;
-        if tx.commit().await.is_err() {
-            tracing::warn!(target: "varotra_server::push", "enfilement message fournisseur non validé");
-        }
-    }
+    crate::push::enqueue(
+        &mut tx,
+        store_id,
+        "supplier_message",
+        "Nouveau message sur une commande fournisseur",
+        &format!("Commande {po_id} : un nouveau message est disponible."),
+        &serde_json::json!({ "orderId": po_id, "senderSide": "store" }),
+        None,
+    )
+    .await?;
+    crate::notifications::enqueue_store_members(
+        &mut tx,
+        store_id,
+        actor,
+        "desktop_store_update",
+        "Nouveau message sur une commande",
+        &format!("Un message a été ajouté à la commande {po_id}."),
+        &serde_json::json!({ "tab": "purchases", "storeId": store_id, "orderId": po_id }),
+    )
+    .await?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "ok": true }))))
 }
 

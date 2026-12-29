@@ -86,10 +86,27 @@ Dans Vercel, définir aussi `VITE_CLOUDFLARE_TURNSTILE_SITE_KEY` avec la clé de
 site Turnstile, et les paramètres publics `VITE_FIREBASE_*` utilisés par Google
 Authentication. La clé publique VAPID (`VITE_FIREBASE_VAPID_KEY`) ne remplace pas
 la clé privée du compte de service Firebase.
+Le fichier local `varotraportal/firebase-applet-config.json` est ignoré par Git ;
+ne l'utilisez pas comme configuration de production. Configurez les valeurs
+Firebase Web en variables `VITE_FIREBASE_*` dans Vercel et dans `deploy/.env`
+pour le développement local.
 
 Dans Render, configurer `CLOUDFLARE_TURNSTILE_SECRET_KEY` et
-`FIREBASE_WEB_API_KEY` comme secrets/variables serveur. Ne jamais mettre la clé
-Turnstile secrète ou un compte de service Firebase dans une variable `VITE_*`.
+`FIREBASE_WEB_API_KEY` comme secrets/variables serveur. Pour activer les
+notifications push du portail et du logiciel, ajouter `FIREBASE_SERVICE_ACCOUNT_JSON`
+dans les secrets Render avec le JSON complet du compte de service Firebase,
+limité au projet qui envoie les notifications. Ne jamais mettre la clé Turnstile
+secrète, ce JSON de compte de service ou une clé privée Firebase dans une
+variable `VITE_*`.
+
+Le portail enregistre le jeton FCM du navigateur après clic explicite sur
+« Activer les notifications push » et permission du navigateur. Les événements
+de demandes de licence et de support sont enregistrés dans PostgreSQL et
+distribués par l'API FCM. Le logiciel Windows récupère les notifications du
+compte pendant la synchronisation; fermer sa fenêtre le réduit dans la zone de
+notification Windows afin que le processus puisse continuer à recevoir les
+alertes. Utiliser « Quitter VAROTRA » depuis le menu de la zone de notification
+pour arrêter complètement la réception en arrière-plan.
 
 Le CTA Windows télécharge directement le MSI `public/downloads/VAROTRA-1.0.0-windows-x64.msi`.
 Ne remplacez ce fichier que par un installateur vérifié et signé, et mettez à

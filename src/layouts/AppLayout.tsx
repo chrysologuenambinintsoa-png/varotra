@@ -9,6 +9,8 @@ import { MALAGASY_MONTHS, MALAGASY_WEEKDAYS } from "@/i18n/mg";
 import { useApp, useSession } from "@/stores/app";
 import { api } from "@/services/api";
 import { requestSyncNow, startSyncRuntime, useSyncStatus } from "@/services/sync-runtime";
+import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
+import { syncCloudClient } from "@/services/cloud";
 
 export type ViewKey =
   | "home" | "dashboard" | "pos" | "products" | "categories" | "inventory"
@@ -203,6 +205,45 @@ export function AppLayout(props: {
   const refreshNotifs = () => {
     if (session.token) void app.refreshNotifications(session.token);
   };
+  const markAllNotificationsRead = async () => {
+    if (!session.token) return;
+    await api.notificationsMarkRead(session.token, null);
+    const client = syncCloudClient();
+    if (client?.deviceToken) {
+      try {
+        await client.api.markAllDeviceNotificationsRead();
+      } catch (error) {
+        console.error("Impossible de synchroniser les notifications :", error);
+      }
+    }
+    refreshNotifs();
+  };
+  const markNotificationRead = async (id: string) => {
+    if (!session.token) return;
+    await api.notificationsMarkRead(session.token, id);
+    const client = syncCloudClient();
+    if (client?.deviceToken && /^[0-9a-f-]{36}$/i.test(id)) {
+      try {
+        await client.api.markDeviceNotificationRead(id);
+      } catch (error) {
+        console.error("Impossible de synchroniser la notification :", error);
+      }
+    }
+    refreshNotifs();
+  };
+  const enableNativeNotifications = async () => {
+    try {
+      if (!(await isPermissionGranted())) {
+        const permission = await requestPermission();
+        if (permission !== "granted") {
+          throw new Error("L’autorisation de notifications Windows a été refusée.");
+        }
+      }
+    } catch (error) {
+      console.error("Impossible d’activer les notifications :", error);
+      throw error;
+    }
+  };
   useEffect(() => {
     refreshNotifs();
     const id = setInterval(refreshNotifs, 60_000);
@@ -290,10 +331,7 @@ export function AppLayout(props: {
                     <button
                       className="btn ghost sm"
                       onClick={async () => {
-                        if (session.token) {
-                          await api.notificationsMarkRead(session.token, null);
-                          refreshNotifs();
-                        }
+                        await markAllNotificationsRead();
                       }}
                     >
                       {t("layout.markAllRead")}
@@ -303,7 +341,7 @@ export function AppLayout(props: {
                     <div className="card-body muted tiny">{t("layout.noNotifications")}</div>
                   ) : (
                     app.notifications.map((n) => (
-                      <div key={n.id} style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", opacity: n.isRead ? 0.6 : 1 }}>
+                      <div key={n.id} onClick={() => { void markNotificationRead(n.id); }} style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", opacity: n.isRead ? 0.6 : 1, cursor: "pointer" }}>
                         <div className="row">
                           <Badge tone={n.level === "danger" ? "red" : n.level === "warning" ? "amber" : "blue"}>{n.level}</Badge>
                           <strong className="tiny">{n.title}</strong>
@@ -312,6 +350,11 @@ export function AppLayout(props: {
                       </div>
                     ))
                   )}
+                  <div className="card-body">
+                    <button className="btn ghost sm" onClick={() => { void enableNativeNotifications().catch((error: unknown) => console.error("Autorisation des notifications impossible :", error)); }}>
+                      {t("layout.enableNotifications")}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -326,7 +369,7 @@ export function AppLayout(props: {
                 <button className="window-btn" onClick={async () => { await win.toggleMaximize(); setMaximized(await win.isMaximized()); }} title={maximized ? t("layout.restore") : t("layout.maximize")}>
                   <FontAwesomeIcon icon={Icons.maximize} style={{ fontSize: 11 }} />
                 </button>
-                <button className="window-btn close" onClick={() => void win.close()} title={t("layout.closeWindow")}>
+                <button className="window-btn close" onClick={() => void win.close()} title={t("layout.closeToTray")}>
                   <FontAwesomeIcon icon={Icons.close} style={{ fontSize: 13 }} />
                 </button>
               </div>

@@ -626,6 +626,27 @@ async fn record_conflict(
         exclude_device,
     )
     .await;
+    let owner_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT owner_account_id FROM stores WHERE id = $1")
+            .bind(store_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if let Some(owner_id) = owner_id {
+        crate::notifications::enqueue(
+            tx,
+            owner_id,
+            "desktop_sync_conflict",
+            "Conflit de synchronisation à résoudre",
+            &format!("Une divergence a été détectée pour « {entity_type} »."),
+            &serde_json::json!({
+                "tab": "platform",
+                "storeId": store_id,
+                "entityType": entity_type,
+                "entityId": entity_id
+            }),
+        )
+        .await?;
+    }
     Ok(())
 }
 

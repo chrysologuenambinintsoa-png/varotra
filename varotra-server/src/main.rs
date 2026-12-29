@@ -92,6 +92,7 @@ async fn main() {
         config: Arc::new(config),
     };
     tokio::spawn(varotra_server::mail_outbox::run_worker(state.clone()));
+    tokio::spawn(varotra_server::push::run_worker(state.clone()));
     let addr: SocketAddr = state
         .config
         .bind_addr

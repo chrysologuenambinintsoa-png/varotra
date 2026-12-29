@@ -405,6 +405,14 @@ export const api = {
 
   notificationsList: (token: string) => invoke<Array<{ id: string; level: string; title: string; message: string | null; module: string | null; isRead: boolean; createdAt: string }>>("notifications_list", { token }),
   notificationsMarkRead: (token: string, id: string | null) => invoke<void>("notifications_mark_read", { token, id }),
+  notificationsImportRemote: (token: string, notifications: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    body: string;
+    createdAt: string;
+    readAt?: string | null;
+  }>) => invoke<string[]>("notifications_import_remote", { token, notifications }),
 
   // sauvegardes
   backupCreate: (token: string, destDir: string, kind?: string) => invoke<BackupRow>("backup_create", { token, destDir, kind }),

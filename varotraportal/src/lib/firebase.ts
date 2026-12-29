@@ -11,15 +11,25 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import defaultFirebaseConfig from '../../firebase-applet-config.json';
 
-const firebaseConfig = {
-  ...defaultFirebaseConfig,
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || defaultFirebaseConfig.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || defaultFirebaseConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || defaultFirebaseConfig.projectId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || defaultFirebaseConfig.appId,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || defaultFirebaseConfig.messagingSenderId,
+function requiredFirebaseConfig(name: string, value: string | undefined): string {
+  const configured = value?.trim();
+  if (!configured) {
+    throw new Error(`La variable ${name} est obligatoire pour configurer Firebase.`);
+  }
+  return configured;
+}
+
+export const firebaseConfig = {
+  apiKey: requiredFirebaseConfig('VITE_FIREBASE_API_KEY', import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomain: requiredFirebaseConfig('VITE_FIREBASE_AUTH_DOMAIN', import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: requiredFirebaseConfig('VITE_FIREBASE_PROJECT_ID', import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  appId: requiredFirebaseConfig('VITE_FIREBASE_APP_ID', import.meta.env.VITE_FIREBASE_APP_ID),
+  messagingSenderId: requiredFirebaseConfig(
+    'VITE_FIREBASE_MESSAGING_SENDER_ID',
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  ),
+  firestoreDatabaseId: import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID?.trim() || '(default)',
 };
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);

@@ -35,6 +35,7 @@ import { VarotraLogo } from '../components/VarotraLogo';
 import { PortalDropdown } from '../components/PortalDropdown';
 import { PortalLoadingSkeleton } from '../components/PortalLoadingSkeleton';
 import { API_BASE } from '../lib/apiBase';
+import { listenForForegroundPush, registerBrowserPush, revokeBrowserPush } from '../lib/push';
 
 const AUTH_STORAGE_KEY = 'varotra.portal.session';
 const ADMIN_LAST_ACTIVITY_KEY = 'varotra.portal.admin.lastActivity';
@@ -79,6 +80,17 @@ interface PortalHeaderNotification {
   title: string;
   detail: string;
   tab: PortalTab;
+  readAt?: string | null;
+}
+
+interface PortalNotificationRecord {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  readAt: string | null;
 }
 
 interface AdminSearchResult {
@@ -323,6 +335,9 @@ export function PostgresPortalPage() {
   const [requests, setRequests] = useState<PortalRequest[]>([]);
   const [profile, setProfile] = useState<PortalProfile | null>(null);
   const [tickets, setTickets] = useState<PortalTicket[]>([]);
+  const [portalNotifications, setPortalNotifications] = useState<PortalNotificationRecord[]>([]);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState('');
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [faqs, setFaqs] = useState<PortalFaq[]>([]);
   const [cmsSettings, setCmsSettings] = useState<Record<string, unknown>>({});
@@ -585,6 +600,97 @@ export function PostgresPortalPage() {
       setLoading(false);
     }
   }, [callApi, loadAccountProfile, loadClientData, t]);
+
+  const loadPortalNotifications = useCallback(async (token: string) => {
+    const records = await callApi<PortalNotificationRecord[]>('/portal/notifications', { token });
+    setPortalNotifications(records);
+  }, [callApi]);
+
+  useEffect(() => {
+    const token = tokens?.access_token;
+    if (!token) {
+      setPortalNotifications([]);
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      void loadPortalNotifications(token).catch((cause) => {
+        if (active) console.error('Impossible de charger les notifications du portail :', cause);
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [loadPortalNotifications, tokens?.access_token]);
+
+  useEffect(() => {
+    if (!tokens || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void listenForForegroundPush((title, body) => {
+      try {
+        new Notification(title, { body, icon: '/brand/Varotra_icone.svg' });
+      } catch (cause) {
+        console.error('Impossible d’afficher la notification navigateur :', cause);
+      }
+    }).then((stop) => {
+      if (active) unsubscribe = stop;
+      else stop();
+    }).catch((cause) => console.error('Impossible d’écouter les notifications Firebase :', cause));
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [tokens?.access_token]);
+
+  const enablePortalPush = async () => {
+    if (!tokens) return;
+    setPushBusy(true);
+    setPushError('');
+    try {
+      const token = await registerBrowserPush();
+      await callApi<void>('/portal/push-token', {
+        method: 'POST',
+        token: tokens.access_token,
+        body: { token },
+      });
+    } catch (cause) {
+      setPushError(cause instanceof Error ? cause.message : 'Impossible d’activer les notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const markPortalNotificationRead = async (id: string) => {
+    if (!tokens) return;
+    try {
+      await callApi<void>(`/portal/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'POST',
+        token: tokens.access_token,
+      });
+      setPortalNotifications((current) => current.map((item) =>
+        item.id === id ? { ...item, readAt: item.readAt || new Date().toISOString() } : item));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de marquer la notification comme lue.');
+    }
+  };
+
+  const markAllPortalNotificationsRead = async () => {
+    if (!tokens) return;
+    try {
+      await callApi<void>('/portal/notifications/read-all', {
+        method: 'POST',
+        token: tokens.access_token,
+      });
+      const readAt = new Date().toISOString();
+      setPortalNotifications((current) => current.map((item) => ({ ...item, readAt: item.readAt || readAt })));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de marquer les notifications comme lues.');
+    }
+  };
 
   const establishSession = useCallback(async (pair: TokenPair) => {
     setLoading(true);
@@ -1410,6 +1516,20 @@ export function PostgresPortalPage() {
 
   const logout = async () => {
     if (tokens) {
+      try {
+        const pushToken = await revokeBrowserPush();
+        if (pushToken) {
+          await callApi<void>('/portal/push-token', {
+            method: 'DELETE',
+            token: tokens.access_token,
+            body: { token: pushToken },
+          });
+        }
+      } catch (cause) {
+        console.error('Impossible de révoquer le jeton push du navigateur :', cause);
+      }
+    }
+    if (tokens) {
       await callApi('/auth/logout', {
         method: 'POST',
         body: { refresh_token: tokens.refresh_token },
@@ -1466,51 +1586,26 @@ export function PostgresPortalPage() {
     () => requests.filter((request) => request.status === 'pending' || request.paymentStatus === 'pending_verification'),
     [requests],
   );
-  const clientNotifications = useMemo<PortalHeaderNotification[]>(() => [
-    ...(profile?.licenseNotifications === false ? [] : requests.flatMap<PortalHeaderNotification>((request) => {
-      if (request.status === 'approved' && request.downloadAvailable) {
-        return [{ id: `${request.id}-license`, title: t('client.noticeLicenseReady'), detail: request.storeName, tab: 'licenses' }];
-      }
-      if (request.paymentStatus === 'verified') {
-        return [{ id: `${request.id}-payment`, title: t('client.noticePaymentVerified'), detail: request.storeName, tab: 'billing' }];
-      }
-      if (request.paymentStatus === 'pending_verification') {
-        return [{ id: `${request.id}-payment-pending`, title: t('client.noticePaymentPending'), detail: request.storeName, tab: 'billing' }];
-      }
-      if (request.status === 'rejected') {
-        return [{ id: `${request.id}-rejected`, title: t('client.noticeRequestRejected'), detail: request.storeName, tab: 'requests' }];
-      }
-      return [];
-    })),
-    ...(profile?.supportNotifications === false ? [] : tickets
-      .filter((ticket) => Boolean(ticket.adminReply))
-      .map((ticket) => ({
-        id: `${ticket.id}-reply`,
-        title: t('client.noticeSupportReply'),
-        detail: ticket.subject,
-        tab: 'support' as const,
-      }))),
-  ], [profile?.licenseNotifications, profile?.supportNotifications, requests, t, tickets]);
-  const adminNotifications = useMemo<PortalHeaderNotification[]>(() => [
-    ...priorityRequests.map((request) => ({
-      id: `${request.id}-priority`,
-      title: request.paymentStatus === 'pending_verification' ? t('admin.noticePendingPayment') : t('admin.noticePendingRequest'),
-      detail: `${request.storeName} · ${request.reference}`,
-      tab: 'requests' as const,
-    })),
-    ...alerts.map((alert) => ({
-      id: `alert-${alert.ownerEmail}-${alert.detectedAt}`,
-      title: t('admin.noticeQuotaAlert'),
-      detail: `${alert.ownerEmail} · ${alert.quota}`,
-      tab: 'abuse' as const,
-    })),
-    ...tickets.filter((ticket) => ticket.status === 'open').map((ticket) => ({
-      id: `ticket-${ticket.id}`,
-      title: t('admin.noticeOpenTicket'),
-      detail: ticket.subject,
-      tab: 'messages' as const,
-    })),
-  ], [alerts, priorityRequests, t, tickets]);
+  const clientNotifications = useMemo<PortalHeaderNotification[]>(() => portalNotifications
+    .filter((item) => isAdmin
+      || (profile?.licenseNotifications !== false || !item.kind.startsWith('license_'))
+        && (profile?.supportNotifications !== false || !item.kind.startsWith('support_')))
+    .map((item) => {
+      const targetTab = String(item.payload.tab || 'overview');
+      const allowedTabs: PortalTab[] = [
+        'overview', 'request', 'requests', 'licenses', 'stores', 'devices', 'users',
+        'abuse', 'billing', 'support', 'profile', 'messages', 'settings', 'logs',
+      ];
+      return {
+        id: item.id,
+        title: item.title,
+        detail: item.body,
+        tab: allowedTabs.includes(targetTab as PortalTab) ? targetTab as PortalTab : 'overview',
+        readAt: item.readAt,
+      };
+    }), [isAdmin, portalNotifications, profile?.licenseNotifications, profile?.supportNotifications]);
+  const adminNotifications = clientNotifications;
+  const unreadPortalNotificationCount = clientNotifications.filter((item) => !item.readAt).length;
   const clientEstablishments = useMemo(
     () => requests.filter((request) => request.storeId),
     [requests],
@@ -1618,6 +1713,12 @@ export function PostgresPortalPage() {
             mobileNavOpen={mobileNavOpen}
             onToggleMobileNav={() => setMobileNavOpen((open) => !open)}
             notifications={adminNotifications}
+            onMarkRead={markPortalNotificationRead}
+            onMarkAllRead={markAllPortalNotificationsRead}
+            onEnablePush={enablePortalPush}
+            pushBusy={pushBusy}
+            pushError={pushError}
+            unreadCount={unreadPortalNotificationCount}
             search={adminSearch}
             searchResults={adminSearchResults}
             onSearch={setAdminSearch}
@@ -1643,6 +1744,12 @@ export function PostgresPortalPage() {
             onToggleMobileNav={() => setMobileNavOpen((open) => !open)}
             hasLicenses={licensedRequests.length > 0}
             notifications={clientNotifications}
+            onMarkRead={markPortalNotificationRead}
+            onMarkAllRead={markAllPortalNotificationsRead}
+            onEnablePush={enablePortalPush}
+            pushBusy={pushBusy}
+            pushError={pushError}
+            unreadCount={unreadPortalNotificationCount}
             onNavigateTab={(tab) => {
               if (tab === 'request' && primaryLicenseRequest) setSelectedPlan(primaryLicenseRequest.planCode);
               setActiveTab(tab);
@@ -2254,13 +2361,19 @@ export function PostgresPortalPage() {
   );
 }
 
-function ClientTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, hasLicenses, notifications, onNavigateTab, onHome, onLogout }: {
+function ClientTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, hasLicenses, notifications, onMarkRead, onMarkAllRead, onEnablePush, pushBusy, pushError, unreadCount, onNavigateTab, onHome, onLogout }: {
   user: PortalUser;
   avatarUrl?: string | null;
   mobileNavOpen: boolean;
   onToggleMobileNav: () => void;
   hasLicenses: boolean;
   notifications: PortalHeaderNotification[];
+  onMarkRead: (id: string) => Promise<void>;
+  onMarkAllRead: () => Promise<void>;
+  onEnablePush: () => Promise<void>;
+  pushBusy: boolean;
+  pushError: string;
+  unreadCount: number;
   onNavigateTab: (tab: PortalTab) => void;
   onHome: () => void;
   onLogout: () => void;
@@ -2315,7 +2428,7 @@ function ClientTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, hasLi
           </button>
           <button type="button" onClick={() => { setNotificationsOpen((open) => !open); setProfileOpen(false); setLanguageOpen(false); }} aria-label={t('client.navNotifications')} aria-expanded={notificationsOpen} className="relative rounded-[9px] p-1.5 text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 sm:p-2">
             <Bell className="h-4.5 w-4.5" />
-            {notifications.length > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#EA580C] ring-2 ring-white dark:ring-[#0D1A2E]" />}
+            {unreadCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EA580C] px-1 text-[9px] font-bold text-white ring-2 ring-white dark:ring-[#0D1A2E]">{unreadCount > 9 ? '9+' : unreadCount}</span>}
           </button>
           <div className="relative">
             <button type="button" onClick={() => { setLanguageOpen((open) => !open); setNotificationsOpen(false); setProfileOpen(false); }} aria-label={`Langue : ${lang.toUpperCase()}`} aria-expanded={languageOpen} className="inline-flex items-center gap-1 rounded-[9px] border border-slate-200 px-1.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:border-slate-400 dark:border-slate-700 dark:text-slate-300 sm:px-2.5 sm:py-2">
@@ -2344,10 +2457,11 @@ function ClientTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, hasLi
         </div>
       </div>
       {notificationsOpen && <div className="absolute right-3 top-[calc(100%+8px)] w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-[#0D1A2E]">
-        <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold dark:border-slate-800">{t('client.navNotifications')}</div>
+        <div className="flex items-center border-b border-slate-100 px-4 py-3 dark:border-slate-800"><span className="text-xs font-bold">{t('client.navNotifications')}</span>{unreadCount > 0 && <button type="button" onClick={() => { void onMarkAllRead(); }} className="ml-auto text-[10px] font-semibold text-[#EA580C]">{t('portal.notificationsMarkAll')}</button>}</div>
         <div className="max-h-80 overflow-y-auto">
-          {notifications.length ? notifications.slice(0, 8).map((item) => <button key={item.id} type="button" onClick={() => { onNavigateTab(item.tab); setNotificationsOpen(false); }} className="block w-full border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60"><span className="block text-xs font-semibold">{item.title}</span><span className="mt-1 block truncate text-[11px] text-slate-500">{item.detail}</span></button>) : <p className="px-4 py-6 text-center text-xs text-slate-500">{t('client.navNoNotifications')}</p>}
+          {notifications.length ? notifications.slice(0, 8).map((item) => <button key={item.id} type="button" onClick={() => { void onMarkRead(item.id); onNavigateTab(item.tab); setNotificationsOpen(false); }} className={`block w-full border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60 ${item.readAt ? 'opacity-60' : ''}`}><span className="block text-xs font-semibold">{item.title}</span><span className="mt-1 block truncate text-[11px] text-slate-500">{item.detail}</span></button>) : <p className="px-4 py-6 text-center text-xs text-slate-500">{t('client.navNoNotifications')}</p>}
         </div>
+        <div className="border-t border-slate-100 p-3 dark:border-slate-800"><button type="button" disabled={pushBusy} onClick={() => { void onEnablePush(); }} className="w-full rounded-lg bg-[#0B1F3A] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-slate-700">{pushBusy ? t('portal.notificationsEnabling') : t('portal.notificationsEnablePush')}</button>{pushError && <p role="alert" className="mt-2 text-[10px] text-rose-600">{pushError}</p>}</div>
       </div>}
       {profileOpen && <div className="absolute right-3 top-[calc(100%+8px)] w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-[#0D1A2E]">
         <div className="border-b border-slate-100 px-3 py-2.5 dark:border-slate-800"><p className="truncate text-xs font-semibold">{user.full_name}</p><p className="truncate text-[11px] text-slate-500">{user.email}</p></div>
@@ -2359,12 +2473,18 @@ function ClientTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, hasLi
   );
 }
 
-function AdminTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, notifications, search, searchResults, onSearch, onSelectResult, onNavigateTab, onHome, onLogout }: {
+function AdminTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, notifications, onMarkRead, onMarkAllRead, onEnablePush, pushBusy, pushError, unreadCount, search, searchResults, onSearch, onSelectResult, onNavigateTab, onHome, onLogout }: {
   user: PortalUser;
   avatarUrl?: string | null;
   mobileNavOpen: boolean;
   onToggleMobileNav: () => void;
   notifications: PortalHeaderNotification[];
+  onMarkRead: (id: string) => Promise<void>;
+  onMarkAllRead: () => Promise<void>;
+  onEnablePush: () => Promise<void>;
+  pushBusy: boolean;
+  pushError: string;
+  unreadCount: number;
   search: string;
   searchResults: AdminSearchResult[];
   onSearch: (value: string) => void;
@@ -2434,7 +2554,7 @@ function AdminTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, notifi
           <button type="button" onClick={() => { setMobileSearchOpen((open) => !open); setSearchOpen(false); setNotificationsOpen(false); setLanguageOpen(false); setProfileOpen(false); }} aria-label={t('admin.navSearch')} aria-expanded={mobileSearchOpen} className="rounded-[9px] border border-slate-200 p-2 text-slate-600 dark:border-slate-700 dark:text-slate-300 sm:hidden"><Search className="h-4 w-4" /></button>
           <button type="button" onClick={() => { setNotificationsOpen((open) => !open); setProfileOpen(false); setLanguageOpen(false); setSearchOpen(false); setMobileSearchOpen(false); }} aria-label={t('admin.navNotifications')} aria-expanded={notificationsOpen} className="relative rounded-[9px] p-1.5 text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 sm:p-2">
             <Bell className="h-4.5 w-4.5" />
-            {notifications.length > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#EA580C] ring-2 ring-white dark:ring-[#0D1A2E]" />}
+            {unreadCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EA580C] px-1 text-[9px] font-bold text-white ring-2 ring-white dark:ring-[#0D1A2E]">{unreadCount > 9 ? '9+' : unreadCount}</span>}
           </button>
           <div className="relative">
             <button type="button" onClick={() => { setLanguageOpen((open) => !open); setNotificationsOpen(false); setProfileOpen(false); setSearchOpen(false); setMobileSearchOpen(false); }} aria-label={`Langue : ${lang.toUpperCase()}`} aria-expanded={languageOpen} className="inline-flex items-center gap-1 rounded-[9px] border border-slate-200 px-1.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:border-slate-400 dark:border-slate-700 dark:text-slate-300 sm:px-2.5 sm:py-2">
@@ -2470,10 +2590,11 @@ function AdminTopNav({ user, avatarUrl, mobileNavOpen, onToggleMobileNav, notifi
         </div>}
       </div>}
       {notificationsOpen && <div className="absolute right-3 top-[calc(100%+8px)] w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-[#0D1A2E]">
-        <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold dark:border-slate-800">{t('admin.navNotifications')}</div>
+        <div className="flex items-center border-b border-slate-100 px-4 py-3 dark:border-slate-800"><span className="text-xs font-bold">{t('admin.navNotifications')}</span>{unreadCount > 0 && <button type="button" onClick={() => { void onMarkAllRead(); }} className="ml-auto text-[10px] font-semibold text-[#EA580C]">{t('portal.notificationsMarkAll')}</button>}</div>
         <div className="max-h-80 overflow-y-auto">
-          {notifications.length ? notifications.slice(0, 8).map((item) => <button key={item.id} type="button" onClick={() => { onNavigateTab(item.tab === 'requests' ? 'pending-payments' : item.tab); setNotificationsOpen(false); }} className="block w-full border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60"><span className="block text-xs font-semibold">{item.title}</span><span className="mt-1 block truncate text-[11px] text-slate-500">{item.detail}</span></button>) : <p className="px-4 py-6 text-center text-xs text-slate-500">{t('admin.navNoNotifications')}</p>}
+          {notifications.length ? notifications.slice(0, 8).map((item) => <button key={item.id} type="button" onClick={() => { void onMarkRead(item.id); onNavigateTab(item.tab === 'requests' ? 'pending-payments' : item.tab); setNotificationsOpen(false); }} className={`block w-full border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60 ${item.readAt ? 'opacity-60' : ''}`}><span className="block text-xs font-semibold">{item.title}</span><span className="mt-1 block truncate text-[11px] text-slate-500">{item.detail}</span></button>) : <p className="px-4 py-6 text-center text-xs text-slate-500">{t('admin.navNoNotifications')}</p>}
         </div>
+        <div className="border-t border-slate-100 p-3 dark:border-slate-800"><button type="button" disabled={pushBusy} onClick={() => { void onEnablePush(); }} className="w-full rounded-lg bg-[#0B1F3A] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-slate-700">{pushBusy ? t('portal.notificationsEnabling') : t('portal.notificationsEnablePush')}</button>{pushError && <p role="alert" className="mt-2 text-[10px] text-rose-600">{pushError}</p>}</div>
       </div>}
       {profileOpen && <div className="absolute right-3 top-[calc(100%+8px)] w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-[#0D1A2E]">
         <div className="border-b border-slate-100 px-3 py-2.5 dark:border-slate-800"><p className="truncate text-xs font-semibold">{user.full_name}</p><p className="truncate text-[11px] text-slate-500">{user.email}</p></div>
@@ -2595,6 +2716,12 @@ function DevelopmentPortalPreview({ role, theme, toggleTheme, onClose, onNavigat
         mobileNavOpen={false}
         onToggleMobileNav={() => undefined}
         notifications={previewNotifications}
+        onMarkRead={async () => undefined}
+        onMarkAllRead={async () => undefined}
+        onEnablePush={async () => undefined}
+        pushBusy={false}
+        pushError=""
+        unreadCount={0}
         search={adminSearch}
         searchResults={previewSearchResults}
         onSearch={setAdminSearch}
@@ -2613,6 +2740,12 @@ function DevelopmentPortalPreview({ role, theme, toggleTheme, onClose, onNavigat
         onToggleMobileNav={() => undefined}
         hasLicenses={requests.some((request) => request.status === 'Clé générée')}
         notifications={previewNotifications}
+        onMarkRead={async () => undefined}
+        onMarkAllRead={async () => undefined}
+        onEnablePush={async () => undefined}
+        pushBusy={false}
+        pushError=""
+        unreadCount={0}
         onNavigateTab={(nextTab) => setTab(nextTab)}
         onHome={() => onNavigate('home')}
         onLogout={onLogout}

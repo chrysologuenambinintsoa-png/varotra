@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { api, type LocalSyncStats } from "./api";
 import { CloudError, syncCloudClient } from "./cloud";
 import { useSession } from "@/stores/session";
+import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
+import { isTauri } from "./ipc";
 
 type SyncPhase = "unlinked" | "offline" | "idle" | "syncing" | "error";
 
@@ -150,6 +152,23 @@ export function startSyncRuntime(token: string): () => void {
         }
         cursor = page.next_cursor;
         if (!page.has_more) break;
+      }
+
+      if (client.deviceToken) {
+        try {
+          const remoteNotifications = await client.api.deviceNotifications();
+          const newIds = await api.notificationsImportRemote(token, remoteNotifications);
+          if (isTauri() && newIds.length > 0 && await isPermissionGranted()) {
+            const newIdSet = new Set(newIds);
+            for (const notification of remoteNotifications) {
+              if (newIdSet.has(notification.id)) {
+                sendNotification({ title: notification.title, body: notification.body });
+              }
+            }
+          }
+        } catch (error) {
+          console.error("Impossible de synchroniser les notifications du serveur :", error);
+        }
       }
 
       const refreshedStats = await api.syncStats(token);

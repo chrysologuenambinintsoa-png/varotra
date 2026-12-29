@@ -9,13 +9,58 @@ mod commands_trade;
 mod state;
 
 use state::AppState;
-use tauri::Manager;
+#[cfg(desktop)]
+use tauri::menu::{Menu, MenuItem};
+#[cfg(desktop)]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, WindowEvent};
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                let show_item =
+                    MenuItem::with_id(app, "show", "Ouvrir VAROTRA", true, None::<&str>)?;
+                let quit_item =
+                    MenuItem::with_id(app, "quit", "Quitter VAROTRA", true, None::<&str>)?;
+                let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+                let tray_icon = app
+                    .default_window_icon()
+                    .cloned()
+                    .ok_or("icône VAROTRA indisponible")?;
+                TrayIconBuilder::new()
+                    .icon(tray_icon)
+                    .menu(&tray_menu)
+                    .on_menu_event(|app, event| match event.id().as_ref() {
+                        "show" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            if let Some(window) = tray.app_handle().get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                    })
+                    .build(app)?;
+            }
+
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -233,6 +278,7 @@ pub fn run() {
             commands_finance::report_losses,
             commands_finance::notifications_list,
             commands_finance::notifications_mark_read,
+            commands_finance::notifications_import_remote,
             commands_offline_copy::offline_store_copy_apply,
             commands_offline_copy::offline_store_copies_list,
             commands_offline_copy::offline_store_copy_entities,
@@ -245,6 +291,14 @@ pub fn run() {
             commands_finance::ticket_pdf,
             commands_finance::report_pdf,
         ])
+        .on_window_event(|window, event| {
+            if cfg!(desktop) && window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("erreur au lancement de VAROTRA");
 }

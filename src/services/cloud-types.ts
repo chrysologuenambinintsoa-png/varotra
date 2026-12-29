@@ -362,6 +362,16 @@ export interface OutboxRowDto {
   sent_at?: string | null;
 }
 
+export interface DeviceNotificationDto {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  readAt?: string | null;
+}
+
 export interface ConsolidatedComptaDto {
   generated_at: string;
   months_count: number;
@@ -439,4 +449,7 @@ export interface CloudEndpoints {
   registerPushToken(deviceId: string, token: string): Promise<PushTokenResultDto>;
   revokePushToken(deviceId: string): Promise<PushTokenResultDto>;
   storePushOutbox(storeId: string, status?: string, limit?: number): Promise<OutboxRowDto[]>;
+  deviceNotifications(): Promise<DeviceNotificationDto[]>;
+  markDeviceNotificationRead(id: string): Promise<void>;
+  markAllDeviceNotificationsRead(): Promise<void>;
 }

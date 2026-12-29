@@ -12,7 +12,8 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::openapi::ApiDoc;
 use crate::routes::{
     audit_routes, auth_routes, compta, devices, files, health, invitations, licenses, members,
-    portal, purchase_orders, push, registers, reports, stores, supplier_portal, sync,
+    notifications, portal, purchase_orders, push, registers, reports, stores, supplier_portal,
+    sync,
 };
 use crate::state::AppState;
 
@@ -102,6 +103,20 @@ pub fn build_router(state: AppState) -> Router {
             "/portal/profile/deactivate",
             post(portal::deactivate_account),
         )
+        .route("/portal/notifications", get(notifications::portal_list))
+        .route(
+            "/portal/notifications/read-all",
+            post(notifications::portal_mark_all_read),
+        )
+        .route(
+            "/portal/notifications/:id/read",
+            post(notifications::portal_mark_read),
+        )
+        .route(
+            "/portal/push-token",
+            post(notifications::register_portal_push_token)
+                .delete(notifications::revoke_portal_push_token),
+        )
         .route(
             "/portal/tickets",
             get(portal::my_tickets).post(portal::create_ticket),
@@ -186,6 +201,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/devices/pair", post(devices::pair_device))
         .route("/devices/me", get(devices::device_profile))
+        .route("/devices/me/notifications", get(notifications::device_list))
+        .route(
+            "/devices/me/notifications/read-all",
+            post(notifications::device_mark_all_read),
+        )
+        .route(
+            "/devices/me/notifications/:id/read",
+            post(notifications::device_mark_read),
+        )
         .route("/devices/enroll", post(devices::enroll_device))
         .route("/devices/:id", axum::routing::patch(devices::update_device))
         .route("/devices/:id/revoke", post(devices::revoke_device))
@@ -373,6 +397,7 @@ mod tests {
             license_grace_days: 7,
             allowed_origins: vec!["http://localhost:1420".to_string()],
             firebase_web_api_key: None,
+            firebase_service_account_json: None,
             cloudflare_turnstile_secret_key: None,
             brevo_api_key: None,
             brevo_sender_email: None,
@@ -636,6 +661,8 @@ mod tests {
     async fn routes_portail_et_admin_protegees_sans_jeton() {
         for (method, uri) in [
             ("GET", "/v1/portal/license-requests"),
+            ("GET", "/v1/portal/notifications"),
+            ("POST", "/v1/portal/notifications/read-all"),
             ("GET", "/v1/portal/admin/license-requests"),
             ("GET", "/v1/portal/admin/users"),
             ("GET", "/v1/portal/admin/stores"),
@@ -656,6 +683,17 @@ mod tests {
                     || response.status() == StatusCode::FORBIDDEN,
                 "{uri} doit exiger une vérification anti-robot et une session"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn routes_notifications_appareil_exigent_un_jeton_appareil() {
+        for (method, uri) in [
+            ("GET", "/v1/devices/me/notifications"),
+            ("POST", "/v1/devices/me/notifications/read-all"),
+        ] {
+            let response = call(build_router(test_state()), method, uri, &[], None).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
         }
     }
 

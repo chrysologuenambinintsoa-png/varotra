@@ -65,6 +65,7 @@ keys/
 .env.*
 !.env.example
 !.env.development.local.example
+varotraportal/firebase-applet-config.json
 
 # Installateurs et exécutables générés
 *.exe

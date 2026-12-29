@@ -1,11 +1,14 @@
 import type { FaqItem, PlanConfig, SiteSettings, SoftwareRelease } from '../types/varotra';
+import heroPos from '../assets/images/varotra_hero_pos_1797852413999.jpg';
+import mobileAndroid from '../assets/images/varotra_mobile_android_1797852415907.jpg';
+import multistoreOps from '../assets/images/varotra_multistore_ops_1797852416012.jpg';
 
 export const ADMIN_BOOTSTRAP_EMAIL = 'contact@varotra.site';
 
 export const MEDIA_ASSETS = {
-  heroPos: '/src/assets/images/varotra_hero_pos_1797852413999.jpg',
-  multistoreOps: '/src/assets/images/varotra_multistore_ops_1797852416012.jpg',
-  mobileAndroid: '/src/assets/images/varotra_mobile_android_1797852415907.jpg',
+  heroPos,
+  multistoreOps,
+  mobileAndroid,
 };
 
 export const DEFAULT_PLANS: PlanConfig[] = [
