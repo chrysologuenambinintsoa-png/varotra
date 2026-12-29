@@ -190,14 +190,16 @@ impl Config {
 }
 
 fn bind_addr_from_env() -> String {
-    if let Ok(bind_addr) = env::var("VAROTRA_BIND_ADDR") {
-        if !bind_addr.trim().is_empty() {
-            return bind_addr;
-        }
-    }
     match env::var("PORT") {
         Ok(port) if port.trim().parse::<u16>().is_ok() => format!("0.0.0.0:{port}"),
-        _ => "0.0.0.0:8080".to_string(),
+        _ => {
+            if let Ok(bind_addr) = env::var("VAROTRA_BIND_ADDR") {
+                if !bind_addr.trim().is_empty() {
+                    return bind_addr;
+                }
+            }
+            "0.0.0.0:8080".to_string()
+        }
     }
 }
 
@@ -256,6 +258,15 @@ mod tests {
         env::set_var("PORT", "10000");
         assert_eq!(bind_addr_from_env(), "0.0.0.0:10000");
         env::remove_var("PORT");
+    }
+
+    #[test]
+    fn port_render_prioritaire_sur_bind() {
+        env::set_var("VAROTRA_BIND_ADDR", "127.0.0.1:8080");
+        env::set_var("PORT", "10001");
+        assert_eq!(bind_addr_from_env(), "0.0.0.0:10001");
+        env::remove_var("PORT");
+        env::remove_var("VAROTRA_BIND_ADDR");
     }
 
     #[test]

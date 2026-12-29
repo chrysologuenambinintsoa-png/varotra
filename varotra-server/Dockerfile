@@ -41,5 +41,4 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD /app/varotra-server --healthcheck || exit 1
 
 # Render injecte PORT au démarrage. Le serveur utilise aussi 8080 en local.
-ENV VAROTRA_BIND_ADDR=
 ENTRYPOINT ["/app/varotra-server"]
